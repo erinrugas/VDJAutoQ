@@ -1,0 +1,49 @@
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from vdjautoq.musical import meter_from_beats, classify
+from vdjautoq.safety import publish
+
+def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+
+class Alpha7Tests(unittest.TestCase):
+    def test_meter(self):
+        self.assertEqual(meter_from_beats([i*.5 for i in range(40)],list(range(0,20,2))),4)
+        self.assertEqual(meter_from_beats([i*.5 for i in range(30)],[i*1.5 for i in range(10)]),3)
+        self.assertIsNone(meter_from_beats([],list(range(10))))
+
+    def test_structural_drop_without_native_drop(self):
+        grid=list(range(0,50,2))
+        bass=[.2]*4+[1.0]*8+[.2]*4+[1.0]*8
+        structure={'segments':[{'start':8,'label':'verse'},{'start':24,'label':'bridge'},{'start':32,'label':'verse'}]}
+        baseline=[{'index':0,'ms':0},{'index':7,'ms':48000}]
+        cues,evidence=classify([],structure,grid,50,bass,baseline,{})
+        self.assertEqual({c['index']:c['ms'] for c in cues},{0:0,2:8000,3:24000,5:32000,7:48000})
+        self.assertTrue(evidence['_musical']['experimental'])
+
+    def test_atomic_in_place_backup(self):
+        with tempfile.TemporaryDirectory() as td:
+            source=Path(td)/'song.mp3'; source.write_bytes(b'original')
+            tmp=Path(td)/'staged'; tmp.write_bytes(b'updated')
+            publish(tmp,source,source,digest(source),digest,in_place=True)
+            self.assertEqual(source.read_bytes(),b'updated')
+            self.assertEqual(source.with_name('song.mp3.autoq.bak').read_bytes(),b'original')
+
+    def test_existing_backup_blocks_replacement(self):
+        with tempfile.TemporaryDirectory() as td:
+            source=Path(td)/'song.mp3'; source.write_bytes(b'original')
+            source.with_name('song.mp3.autoq.bak').write_bytes(b'backup')
+            tmp=Path(td)/'staged'; tmp.write_bytes(b'updated')
+            with self.assertRaises(ValueError):
+                publish(tmp,source,source,digest(source),digest,in_place=True)
+            self.assertEqual(source.read_bytes(),b'original')
+
+    def test_source_change_blocks_publication(self):
+        with tempfile.TemporaryDirectory() as td:
+            source=Path(td)/'song.mp3'; source.write_bytes(b'original')
+            tmp=Path(td)/'staged'; tmp.write_bytes(b'updated')
+            sha=digest(source); source.write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                publish(tmp,source,source,sha,digest,in_place=True)
+            self.assertEqual(source.read_bytes(),b'changed')
