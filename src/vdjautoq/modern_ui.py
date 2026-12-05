@@ -77,7 +77,7 @@ def select_option(question, options, default=0):
                 for i, item in enumerate(options)]
 
     root = HSplit([Frame(Window(FormattedTextControl(render), height=len(options)), title=question),
-                   Window(FormattedTextControl("↑/↓ Navigate · Enter Select · Ctrl+C Cancel"), height=1)])
+                   Window(FormattedTextControl("↑/↓ Navigate · Enter Select · Ctrl+C Cancel"), height=1)], style="class:menu")
     app = Application(layout=Layout(root), key_bindings=keys, full_screen=False,
                       erase_when_done=True, style=Style.from_dict(PROMPT_STYLE))
     index = app.run()
