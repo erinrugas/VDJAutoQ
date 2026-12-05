@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (alpha.9)
+
+- Recommended copy processing regenerates embedded cues and attempts lossless source-tag recovery without overwriting existing exports or originals.
+- Automatically normalize newly generated unreadable marker envelopes before requiring semantic readback, non-cue record preservation and audio verification.
+- Add cached multi-band and arrangement features (spectral shape, pitch-class proxy, rhythmic spectral flux) for experimental accurate-mode refinement. Use track-relative energy contrast, corroborated chorus arrivals and distinct cycle evidence; retain high-contrast results when applying continuous-energy rules.
+- Record arrangement candidates, repeated chorus similarity and heuristic confidence for changes. No new pretrained model or genre classifier; real-world musical accuracy is not yet established.
+- Add synthetic regressions for continuous grooves, local buildup correction, repeated choruses, high-contrast preservation and safe fallback.
+
 ## 0.9.0-alpha.8
 
 - Simplify interactive setup with recommended defaults and optional advanced settings.
