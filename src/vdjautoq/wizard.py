@@ -81,7 +81,7 @@ def choose(prompt, options, default=0):
             rows=["╭─ "+prompt+" "+"─"*max(0,width-len(prompt)-4)+"╮"]
             for i, option in enumerate(options):
                 mark="› ●" if i==current else "  ○"
-                color=ANSI_RED if i==current else ANSI_WHITE
+                color=ANSI_BLACK_BG+(ANSI_RED if i==current else ANSI_WHITE)
                 rows.append("│ "+color+mark+" "+option+RESET+" "*(width-len(option)-5)+"│")
             rows+=["╰"+"─"*width+"╯",NAVIGATION_FOOTER]
             for row in rows: sys.stdout.write("\r\033[2K"+row+"\n")
