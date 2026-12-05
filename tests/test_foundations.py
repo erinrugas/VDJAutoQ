@@ -4,7 +4,7 @@ from pathlib import Path
 from vdjautoq.cli import profile_report_paths, write_failure_report, load
 from unittest.mock import patch
 from vdjautoq.profiles import profile_cues
-from vdjautoq.wizard import choose, number
+from vdjautoq.wizard import choose, number, path_prompt
 
 class FoundationTests(unittest.TestCase):
     def test_balanced_spans_track(self):
@@ -21,7 +21,7 @@ class FoundationTests(unittest.TestCase):
         cues,_=profile_cues('native',raw,{},20,8,'balanced')
         self.assertEqual([c['ms'] for c in cues],[0,9000,18000])
     def test_menu_invalid_then_valid(self):
-        with patch('builtins.input',side_effect=['bad','2']):
+        with patch('vdjautoq.wizard.fancy',return_value=False), patch('builtins.input',side_effect=['bad','2']):
             self.assertEqual(choose('Test',['A','B']),1)
     def test_number_validation(self):
         with patch('builtins.input',side_effect=['17','0','8']):
@@ -48,3 +48,11 @@ class FoundationTests(unittest.TestCase):
             cache=Path(td)/'not-a-directory'
             cache.write_text('blocked')
             self.assertFalse(write_failure_report(cache,[dict(file='bad.mp3')]))
+
+    def test_path_prompt_expands_home(self):
+        with patch('builtins.input',return_value='~/Music/My Playlist'):
+            self.assertEqual(path_prompt('Folder','~/Music'),str(Path.home()/'Music/My Playlist'))
+
+    def test_blank_path_is_not_current_directory(self):
+        with patch('builtins.input',return_value=''):
+            self.assertIsNone(path_prompt('Folder','~/Music'))
