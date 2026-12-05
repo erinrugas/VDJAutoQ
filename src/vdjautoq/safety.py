@@ -10,7 +10,12 @@ def marker_frames(path):
     return [frame for frame in tags.getall('GEOB') if frame.desc.lower().startswith('serato markers')]
 
 def decode_marker_payload(raw):
-    """Normalize only the outer base64 envelope; never discard marker bytes."""
+    """Decode standard and Serato's documented trailing-A envelope variants.
+
+    Accept an alternative only when complete record framing succeeds and all
+    viable interpretations contain exactly the same records. Never guess
+    missing nonzero payload bytes or strip arbitrary invalid characters.
+    """
     import base64
     import binascii
     if not raw.startswith(b'\x01\x01'):
@@ -21,16 +26,33 @@ def decode_marker_payload(raw):
     encoded=b''.join(encoded.split())
     unpadded=encoded.rstrip(b'=')
     padding=len(encoded)-len(unpadded)
-    if not unpadded or b'=' in unpadded or padding>2 or len(unpadded)%4==1:
+    if not unpadded or b'=' in unpadded or padding>2:
         raise ValueError('Invalid Markers2 base64; refusing lossy recovery')
-    try:
-        inner=base64.b64decode(unpadded+b'='*((-len(unpadded))%4),validate=True)
-    except binascii.Error as exc:
-        raise ValueError('Invalid Markers2 base64') from exc
-    canonical=base64.b64encode(inner).rstrip(b'=')
-    if canonical!=unpadded or not inner.startswith(b'\x01\x01'):
-        raise ValueError('Ambiguous Markers2 content; refusing recovery')
-    return inner, tail
+    # triseratops' envelope encoder appends A when canonical length % 4
+    # is 0 or 3. Its MP3 decoder can also append A to a %4==1 chunk.
+    # Only remove this documented sentinel, not an arbitrary last symbol.
+    candidates=[unpadded]
+    if not padding and unpadded.endswith(b'A') and len(unpadded)%4 in (0,1):
+        candidates.append(unpadded[:-1])
+    valid=[]
+    for value in candidates:
+        if not value or len(value)%4==1:
+            continue
+        try:
+            inner=base64.b64decode(value+b'='*((-len(value))%4),validate=True)
+            if base64.b64encode(inner).rstrip(b'=')!=value:
+                continue
+            records=inner_marker_records(inner)
+        except (ValueError,binascii.Error):
+            continue
+        valid.append((inner,records))
+    if not valid:
+        raise ValueError('Invalid Markers2 base64 or record framing; refusing lossy recovery')
+    if any(records!=valid[0][1] for _,records in valid[1:]):
+        raise ValueError('Ambiguous Markers2 envelope; refusing lossy recovery')
+    # Prefer the full standard decoding if it is valid. A trailing zero byte
+    # outside all records is padding, not a change to marker contents.
+    return valid[0][0],tail
 
 def inner_marker_records(inner):
     """Consume every length-framed record; only zero padding may follow."""
@@ -62,6 +84,7 @@ def normalize_marker_payload(raw):
     inner,tail=decode_marker_payload(raw)
     inner_marker_records(inner)
     canonical=base64.b64encode(inner).rstrip(b'=')
+    # Use canonical unpadded chunks with an explicit outer terminator.
     return b'\x01\x01'+b'\n'.join(canonical[i:i+72] for i in range(0,len(canonical),72))+b'\0'+tail
 
 def noncue_markers(path):
@@ -93,12 +116,17 @@ def repair_markers(path, writer):
         pass
     tags=ID3(path,translate=False)
     frame=tags[frames[0].HashKey]
+    original_inner,_=decode_marker_payload(frame.data)
+    original_records=inner_marker_records(original_inner)
     repaired=normalize_marker_payload(frame.data)
     if repaired==frame.data: raise ValueError('Marker corruption is not recoverable by envelope normalization')
     frame.data=repaired
     if tags.version[1] not in (3,4):
         raise ValueError('Unsupported ID3 version for safe repair')
     tags.save(path,v2_version=tags.version[1])
+    updated=[f for f in marker_frames(path) if f.desc.lower()=='serato markers2']
+    if len(updated)!=1 or inner_marker_records(decode_marker_payload(updated[0].data)[0])!=original_records:
+        raise ValueError('Marker records changed during envelope repair')
     subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
     return True
 
@@ -141,7 +169,7 @@ def verify_markers(path, cues):
         raise ValueError('Missing or ambiguous Serato Markers2 payload')
     return True
 
-def verify_cues(writer, path, expected):
+def verify_cues(writer, path, expected, *, repair=False):
     """Read back exact slot, millisecond, label and RGB values via Cue Fighter."""
     import json
     import subprocess
@@ -158,7 +186,22 @@ def verify_cues(writer, path, expected):
             label=cue.get('label') or ''
             result[index]=(ms,label,color.lstrip('#').upper() if color else None)
         return result
-    actual=canonical(json.loads(subprocess.check_output([str(writer),'read',str(path)],text=True))['cues'])
+    command=[str(writer),'read',str(path)]
+    try:
+        output=subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as exc:
+        if not repair:
+            raise ValueError('Cue Fighter readback failed: '+(exc.stderr or str(exc)).strip()) from exc
+        # Cue Fighter may emit a noncanonical envelope that its own reader
+        # rejects. Repair the staged output, then require real readback.
+        try:
+            repair_markers(path,writer)
+            output=subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError as retry:
+            raise ValueError('Cue Fighter readback after envelope repair failed: '+(retry.stderr or str(retry)).strip()) from retry
+        except ValueError as retry:
+            raise ValueError('Cue Fighter readback failed: '+(exc.stderr or str(exc)).strip()+'; envelope repair: '+str(retry)) from retry
+    actual=canonical(json.loads(output)['cues'])
     wanted=canonical(expected)
     if not wanted or actual.keys()!=wanted.keys():
         raise ValueError('Embedded cue slots differ from requested slots')

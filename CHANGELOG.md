@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0-alpha.8
+
+- Simplify interactive setup with recommended defaults and optional advanced settings.
+- Improve menu rendering, selectable navigation, cursor focus, editable music folder prefixes and final Run selection.
+- Accept recognized Serato trailing-A Markers2 envelope variants only when complete marker framing is unambiguous; retain non-cue byte comparison, cue readback and audio verification.
+- Retry authorized lossless envelope normalization after failed Cue Fighter readback; require successful exact cue verification before publication.
+- Include writer stderr in readback errors and add wizard and metadata compatibility regression tests.
+- Tested on one CachyOS music library: recovered 26 previously failed tracks, reaching 58/58 cumulative exports across three runs. Musical placement and wider library compatibility remain experimental.
+
 ## 0.9.0-alpha.7
 
 - Add experimental whole-song transition classification, meter estimates, relative phrase support and bass-pattern repetition evidence.

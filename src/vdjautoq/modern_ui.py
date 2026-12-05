@@ -45,9 +45,9 @@ def select_option(question, options, default=0):
     from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.layout import Layout, HSplit, Window
     from prompt_toolkit.layout.controls import FormattedTextControl
-    from prompt_toolkit.widgets import Frame
     from prompt_toolkit.styles import Style
     from prompt_toolkit import print_formatted_text
+    from prompt_toolkit.formatted_text import FormattedText
     selected = default
     keys = KeyBindings()
 
@@ -72,21 +72,38 @@ def select_option(question, options, default=0):
         event.app.exit(exception=KeyboardInterrupt())
 
     def render():
-        return [(("class:selected" if i == selected else "class:option"),
-                 ("› ● " if i == selected else "  ○ ") + item + "\n")
-                for i, item in enumerate(options)]
+        fragments=[]
+        for i,item in enumerate(options):
+            active=i==selected
+            fragments.extend([
+                (RED if active else WHITE, "› ● " if active else "  ○ "),
+                (WHITE, item),
+            ])
+            if i<len(options)-1: fragments.append(("", "\n"))
+        return FormattedText(fragments)
 
-    root = HSplit([Frame(Window(FormattedTextControl(render), height=len(options)), title=question),
-                   Window(FormattedTextControl("↑/↓ Navigate · Enter Select · Ctrl+C Cancel"), height=1)], style="class:menu")
-    app = Application(layout=Layout(root), key_bindings=keys, full_screen=False,
-                      erase_when_done=True, style=Style.from_dict(PROMPT_STYLE))
+    # No background fill, reverse video, or cursor-line highlighting.
+    # Keep the terminal's own background; the banner retains its black backing.
+    options_window = Window(FormattedTextControl(render, focusable=True, show_cursor=False), height=len(options), dont_extend_height=True, always_hide_cursor=True)
+    root = HSplit([
+        Window(FormattedTextControl(FormattedText([(RED, "◆ "), (WHITE, question)])), height=1, dont_extend_height=True),
+        Window(height=1),
+        options_window,
+        Window(height=1),
+        Window(FormattedTextControl("  ↑/↓ Select · Enter Confirm · Ctrl+C Cancel"), height=1, dont_extend_height=True),
+    ], height=len(options)+4)
+    app = Application(layout=Layout(root, focused_element=options_window), key_bindings=keys, full_screen=False,
+                      erase_when_done=True, style=Style.from_dict({}), include_default_pygments_style=False)
     index = app.run()
-    print_formatted_text([(RED, "◆ "), ("", question + ": " + options[index])])
+    # Keep the transcript compact: only meaningful choices, no navigation receipts.
+    if not options[index].startswith("← Back") and options[index] not in ("Enter folder", "Choose folder", "Enter CPU thread count", "Enter number"):
+        print_formatted_text(FormattedText([(RED, "◆ "), ("", question.rstrip("?") + ": " + options[index])]))
     return index
 
 
 def directory_input(question, example, expand, default=None, existing=False):
     from prompt_toolkit import PromptSession
+    from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.completion import Completer, Completion
     from prompt_toolkit.validation import Validator, ValidationError
     from prompt_toolkit.styles import Style
@@ -121,16 +138,16 @@ def directory_input(question, example, expand, default=None, existing=False):
 
     console = Console()
     console.print(Text("◆ " + question, style="bold " + RED))
-    console.print("  Spaces allowed; no quotes needed. Supports ~, $HOME and other variables.", style="dim")
-    console.print("  Tab completes directories." + (" Enter uses the automatic folder." if not existing else ""), style="dim")
-    value = PromptSession().prompt("  › ", placeholder=[("class:placeholder", "e.g. " + example)],
+    console.print("  Tab: complete · Spaces, ~ and $HOME supported", style="dim")
+    initial = default if default is not None else "$HOME/Music/"
+    value = PromptSession().prompt("  › ", default=initial, placeholder=FormattedText([("class:placeholder", "e.g. " + example)]),
                            completer=Directories(), complete_while_typing=False,
                            validator=PathValidator(), validate_while_typing=False,
                            style=Style.from_dict(PROMPT_STYLE))
-    return expand(value) or default
+    return expand(value)
 
 
-def review_configuration(rows, command):
+def review_configuration(rows, command, show_command=True):
     from rich.console import Console
     from rich.table import Table
     from rich.panel import Panel
@@ -142,7 +159,7 @@ def review_configuration(rows, command):
         table.add_row(Text(label), Text(str(value)))
     console = Console()
     console.print(Panel(table, title="Ready to run", border_style=RED))
-    console.print(Text(command, style="dim"))
+    if show_command: console.print(Text(command, style="dim"))
 
 
 def concise_error(exc):

@@ -38,3 +38,12 @@ class ModernUITests(unittest.TestCase):
             self.assertIn("bg:#000000", PROMPT_STYLE[key])
         self.assertIn("bg:#e21221", PROMPT_STYLE["selected"])
         self.assertEqual(PROMPT_STYLE["placeholder"], "")
+
+    @unittest.skipUnless(modern_ui.available(), "optional UI dependencies required")
+    def test_selection_receipt_uses_formatted_text(self):
+        from prompt_toolkit.formatted_text import FormattedText
+        with patch("prompt_toolkit.application.Application.run",return_value=0), patch("prompt_toolkit.print_formatted_text") as render:
+            self.assertEqual(modern_ui.select_option("Profile",["AutoQ","Back"]),0)
+            fragments=render.call_args.args[0]
+            self.assertIsInstance(fragments,FormattedText)
+            self.assertEqual("".join(text for _,text in fragments),"◆ Profile: AutoQ")
