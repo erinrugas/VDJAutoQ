@@ -164,18 +164,32 @@ def configure():
         args+=["--selection",methods[choose("Candidate selection",["Balanced — whole-song coverage","Musical — weighted evidence","Chronological — first candidates"])]]
         args+=["--max-profile-cues",str(number("Maximum cues (1–16)",8,1,16))]
     args+=["--threads",str(number("CPU threads (1–16)",4,1,16)),"--limit",str(number("Track limit (0 = all)",0,0))]
+    speed=choose("Analysis mode",["Accurate — experimental musical refinement","Fast — baseline selector"])
+    args+=["--fast" if speed else "--accurate"]
     if action==1:
         args+=["--preview"]
     else:
-        destination=path_prompt("Output folder","$HOME/Music/My Playlist - AutoCued")
-        if destination: args+=["--output",destination]
-        else: print("Using automatic separate output folder.")
+        processing=choose("File processing",["Separate output copies (recommended)","In-place with mandatory original backup"])
+        if processing:
+            args+=["--in-place","--backup"]
+        else:
+            destination=path_prompt("Output folder","$HOME/Music/My Playlist - AutoCued")
+            if destination: args+=["--output",destination]
+            else: print("Using automatic separate output folder.")
+        if choose("Replace existing embedded cues?",["No","Yes"])==1:
+            args+=["--overwrite-cues"]
+            if not processing and choose("Replace previously exported files?",["No","Yes"])==1:
+                args+=["--force"]
+            if choose("Remove incompatible Serato marker tags on staged copies?",["No","Yes — existing Serato marker data will be lost from the result"])==1:
+                args+=["--repair-tags"]
     mode=choose("Terminal output",["Normal","Verbose","Quiet"])
     if mode: args+=["--verbose" if mode==1 else "--quiet"]
     command=shlex.join(["autoq",*args])
     if modern_ui.enabled():
         settings=[("Music folder",source),("Profile",profile),("Action","Preview" if action==1 else "Prepare music")]
         settings.extend((args[i].removeprefix("--"),args[i+1]) for i in range(1,len(args)-1) if args[i] in ("--output","--threads","--limit","--selection","--max-profile-cues"))
+        settings.append(("File processing","In-place with mandatory backup" if "--in-place" in args else "Preview" if "--preview" in args else "Separate copies"))
+        settings.append(("Analysis mode","Fast" if "--fast" in args else "Accurate"))
         settings.append(("Output detail",["Normal","Verbose","Quiet"][mode]))
         modern_ui.review_configuration(settings,command)
         choice=choose("Proceed?",["Cancel","Run","Restart configuration"])
