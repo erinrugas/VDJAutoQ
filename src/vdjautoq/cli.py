@@ -159,6 +159,7 @@ def run_main(argv=None):
         for name,ok in checks.items(): print(f'{"OK" if ok else "MISSING"}: {name}')
         return int(not all(checks.values()))
     if a.source is None: p.error('source folder required (or use --doctor)')
+    if a.batch_size>1 and (a.in_place or a.force): p.error('--batch-size > 1 is supported only for preview or new output copies')
     if a.in_place and (a.output is not None or a.preview): p.error('--in-place conflicts with --output and --preview')
     if a.backup and not a.in_place: p.error('--backup requires --in-place')
     if (a.force or a.repair_tags) and not a.overwrite_cues: p.error('--force and --repair-tags require --overwrite-cues')
@@ -203,7 +204,7 @@ def run_main(argv=None):
                 sha=digest(f); work=cache/sha
                 if (work/'analysis.json').exists(): continue
                 pending.append(f)
-            except (OSError,ValueError): continue
+            except Exception: continue
         for batch in distinct_stem_batches(pending,a.batch_size):
             cache.mkdir(parents=True,exist_ok=True)
             try:
@@ -215,7 +216,8 @@ def run_main(argv=None):
                         result=Path(td)/(f.stem+'.cues.json')
                         if result.is_file():
                             # Record source hash before accepting prefetched data below.
-                            prefetched[f]=(hashes[f],load(result)['cues'])
+                            if digest(f)==hashes[f]:
+                                prefetched[f]=(hashes[f],load(result)['cues'])
             except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
                 if not a.quiet: print('Batch prefetch failed; retrying tracks individually.',flush=True)
     for i,f in enumerate(files,1):
