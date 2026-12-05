@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (alpha.6 roadmap)
+
+- Add optional native, structure and hybrid cue profiles alongside the unchanged default AutoQ layout.
+- Add configurable 1–16 cue export limit for alternative profiles and retain full candidate evidence.
+- Use separate default output paths and profile-specific cache reports for comparisons.
+- Add profile regression tests and document detector settings and export limitations.
+
 ## 0.9.0-alpha.5
 
 - Refine weak drop candidates using model-supported musical structure and sustained bass evidence measured per bar.
