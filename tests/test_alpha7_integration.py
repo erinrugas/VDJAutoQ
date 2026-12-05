@@ -9,15 +9,17 @@ from vdjautoq.wizard import configure
 class IntegrationTests(unittest.TestCase):
     def test_preview_back_keeps_previous_answers(self):
         with tempfile.TemporaryDirectory() as td:
-            # Action, source action, profile, speed, device, mode, review.
-            with patch('vdjautoq.wizard.choose',side_effect=[1,0,0,0,0,0,2,1,1]), \
+            # Preview, folder, profile, CPU back, profile again, CPU entry,
+            # limit, speed, device, batch, mode, review back, mode, run.
+            with patch('vdjautoq.wizard.choose',side_effect=[1,0,0,1,0,0,1,0,0,2,0,2,1,1]), \
                  patch('vdjautoq.wizard.path_prompt',return_value=td), \
                  patch('vdjautoq.wizard.modern_ui.enabled',return_value=False), \
-                 patch('builtins.input',side_effect=['8','3','4']):
+                 patch('builtins.input',side_effect=['8']):
                 args=configure()
             self.assertIn('--preview',args)
             self.assertEqual(args[args.index('--threads')+1],'8')
             self.assertEqual(args[args.index('--batch-size')+1],'4')
+            self.assertEqual(args[args.index('--limit')+1],'5')
             self.assertIn('--verbose',args)
             self.assertNotIn('--in-place',args)
 
@@ -52,3 +54,12 @@ class IntegrationTests(unittest.TestCase):
             commands='\n'.join(lines[1:])+'\nprintf "%s\\n" "$AUTOQ_CUE_FIGHTER_DIR" "$AUTOQ_STRUCTURE_CLI"'
             actual=subprocess.check_output(['bash','-eu','-c',commands],text=True).splitlines()
             self.assertEqual(actual,[cue,structure+'/bin/all-in-one-infer'])
+
+    def test_custom_track_limit(self):
+        with tempfile.TemporaryDirectory() as td:
+            with patch('vdjautoq.wizard.choose',side_effect=[1,0,0,0,5,0,0,0,0,0,1]), \
+                 patch('vdjautoq.wizard.path_prompt',return_value=td), \
+                 patch('vdjautoq.wizard.modern_ui.enabled',return_value=False), \
+                 patch('builtins.input',side_effect=['4','37']):
+                args=configure()
+            self.assertEqual(args[args.index('--limit')+1],'37')
