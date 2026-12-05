@@ -116,12 +116,17 @@ def repair_markers(path, writer):
         pass
     tags=ID3(path,translate=False)
     frame=tags[frames[0].HashKey]
+    original_inner,_=decode_marker_payload(frame.data)
+    original_records=inner_marker_records(original_inner)
     repaired=normalize_marker_payload(frame.data)
     if repaired==frame.data: raise ValueError('Marker corruption is not recoverable by envelope normalization')
     frame.data=repaired
     if tags.version[1] not in (3,4):
         raise ValueError('Unsupported ID3 version for safe repair')
     tags.save(path,v2_version=tags.version[1])
+    updated=[f for f in marker_frames(path) if f.desc.lower()=='serato markers2']
+    if len(updated)!=1 or inner_marker_records(decode_marker_payload(updated[0].data)[0])!=original_records:
+        raise ValueError('Marker records changed during envelope repair')
     subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
     return True
 
@@ -164,7 +169,7 @@ def verify_markers(path, cues):
         raise ValueError('Missing or ambiguous Serato Markers2 payload')
     return True
 
-def verify_cues(writer, path, expected):
+def verify_cues(writer, path, expected, *, repair=False):
     """Read back exact slot, millisecond, label and RGB values via Cue Fighter."""
     import json
     import subprocess
@@ -181,7 +186,22 @@ def verify_cues(writer, path, expected):
             label=cue.get('label') or ''
             result[index]=(ms,label,color.lstrip('#').upper() if color else None)
         return result
-    actual=canonical(json.loads(subprocess.check_output([str(writer),'read',str(path)],text=True,stderr=subprocess.PIPE))['cues'])
+    command=[str(writer),'read',str(path)]
+    try:
+        output=subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as exc:
+        if not repair:
+            raise ValueError('Cue Fighter readback failed: '+(exc.stderr or str(exc)).strip()) from exc
+        # Cue Fighter may emit a noncanonical envelope that its own reader
+        # rejects. Repair the staged output, then require real readback.
+        try:
+            repair_markers(path,writer)
+            output=subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
+        except subprocess.CalledProcessError as retry:
+            raise ValueError('Cue Fighter readback after envelope repair failed: '+(retry.stderr or str(retry)).strip()) from retry
+        except ValueError as retry:
+            raise ValueError('Cue Fighter readback failed: '+(exc.stderr or str(exc)).strip()+'; envelope repair: '+str(retry)) from retry
+    actual=canonical(json.loads(output)['cues'])
     wanted=canonical(expected)
     if not wanted or actual.keys()!=wanted.keys():
         raise ValueError('Embedded cue slots differ from requested slots')
