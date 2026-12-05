@@ -131,6 +131,26 @@ autoq --help
 
 Source and output directories must not overlap. Press Ctrl+C to stop; rerun the same command to skip completed exports. To regenerate existing outputs with a new version, choose a fresh output folder.
 
+### Cue profiles
+
+Choose a profile to compare different interpretations of the same cached predictions.
+
+| Option | Behavior |
+| --- | --- |
+| `--profile autoq` | Default: fixed eight-pad DJ layout with the existing refinement logic. |
+| `--profile native` | Cached Cue Fighter candidate labels, timestamps and colors; no additional snapping or relabeling. |
+| `--profile structure` | All-In-One section starts and original section labels, with wrapper-assigned colors. |
+| `--profile hybrid` | Combine native candidates with additional structure boundaries; prefer native labels within 150 ms. |
+| `--max-profile-cues N` | Alternative profiles only: export the first N chronological candidates (1–16, default 8). |
+
+```bash
+autoq "$HOME/Music/MyPlaylist" --profile native --limit 5
+autoq "$HOME/Music/MyPlaylist" --profile structure --limit 5
+autoq "$HOME/Music/MyPlaylist" --profile hybrid --max-profile-cues 16 --limit 5
+```
+
+Alternative profiles use the same cached detector settings as AutoQ (sensitivity 0.5, snap off, maximum 64 detector candidates), not Cue Fighter's standalone defaults. They still run all required engines when caches are missing. They do not force downbeat alignment. Candidate reports retain the full valid list even if the export is limited; profile-specific JSON files are stored alongside the existing analysis. The first N selection is intentionally simple for comparison, not a quality ranking. More than eight cues may require another pad bank or may not be imported by every DJ application or writer version. Use separate output directories to compare profiles; automatic output names include the alternative profile name, and existing copies are skipped. No changes to original music or VirtualDJ database.
+
 ### Terminal output
 
 Default mode is designed for everyday use. Example (illustrative):
