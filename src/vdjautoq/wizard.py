@@ -44,9 +44,16 @@ def read_key(fd):
         return {b"[A":"up",b"[B":"down",b"OA":"up",b"OB":"down"}.get(seq,"")
     return {b"\r":"enter",b"\n":"enter",b"\x03":"cancel",b"\x04":"cancel",b"":"cancel",b"k":"up",b"j":"down",b"\t":"down"}.get(key,"")
 
+NAVIGATION_FOOTER = "  ↑/↓ Navigate · Enter Select · Ctrl+C Cancel"
+
+def menu_fits(prompt, options, columns, lines):
+    # Reserve a spare column to prevent terminal autowrap at the right edge.
+    width=max(len(prompt)+6,max(map(len,options))+8,len(NAVIGATION_FOOTER))
+    return columns>width and lines>=len(options)+4
+
 def choose(prompt, options, default=0):
     # Numbered fallback remains accessible in basic terminals and tests.
-    if not fancy() or shutil.get_terminal_size().columns < max(len(prompt)+6, max(map(len,options))+8):
+    if not fancy() or not menu_fits(prompt, options, *shutil.get_terminal_size()):
         print(prompt)
         for i, option in enumerate(options, 1):
             print(f"  {i}. {option}" + (" (default)" if i == default+1 else ""))
@@ -72,7 +79,7 @@ def choose(prompt, options, default=0):
                 mark="› ●" if i==current else "  ○"
                 color="\033[96m" if i==current else "\033[90m"
                 rows.append("│ "+color+mark+" "+option+"\033[0m"+" "*(width-len(option)-5)+"│")
-            rows+=["╰"+"─"*width+"╯","  ↑/↓ Navigate · Enter Select · Ctrl+C Cancel"]
+            rows+=["╰"+"─"*width+"╯",NAVIGATION_FOOTER]
             for row in rows: sys.stdout.write("\r\033[2K"+row+"\n")
             sys.stdout.flush()
             key=read_key(fd)
