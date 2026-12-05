@@ -6,7 +6,7 @@ from .refine import NAMES, COLORS
 def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
     n=len(grid)-1
     why=dict(evidence)
-    report=dict(experimental=True,method='all-downbeat discovery v1',changes={},candidates=[])
+    report=dict(experimental=True,method='all-downbeat discovery v2',changes={},candidates=[])
     why['_discovery']=report
     if n<16 or any(not math.isfinite(t) for t in grid) or any(b<=a for a,b in zip(grid,grid[1:])):
         report['decision']='Invalid or short downbeat grid'; return baseline,why
@@ -63,6 +63,12 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
         groove=r['shift']>=.14 and r['novelty']>=.10 and r['pulse']>=-.08 and r['gain']>=-.08
         r['arrival']=bool(not conflict and r['level']>=.55 and r['stability']<=.35 and r['score']>=threshold*(.8 if supported else 1) and r['local']>=local_floor and (peak or supported) and (impact or groove))
         r['breakdown']=bool(r['gain']<=-.10 and (r['pulse']<=-.12 or sum(v<=-.12 for v in r['band_gain'])>=2) and r['local']>=local_floor and r['score']>=threshold*.75 and (peak or bool(sources)))
+        # A groove switch can mark a new arrival without a large RMS rise.
+        # Require independent spectral and rhythmic evidence, a local peak,
+        # and a stable four-bar destination; never relax a conflicting label.
+        subtle=not conflict and r['level']>=.65 and r['gain']>=-.12 and r['pulse']>=-.15 and r['shift']>=.10 and r['novelty']>=.08 and r['stability']<=.25 and r['local']>=local_floor and peak and r['score']>=max(.18,threshold*.65)
+        r['arrival']=bool(r['arrival'] or subtle)
+        r['subtle_arrival']=bool(subtle)
         r['reason']='arrival evidence' if r['arrival'] else 'reduction evidence' if r['breakdown'] else 'insufficient directional or boundary evidence'
         r['phase_support']={str(k):sum(1 for j in points if j!=i and (j-i)%k==0) for k in (4,8,16,32)}
     report.update(threshold=threshold,local_floor=local_floor,candidates=list(records.values()))
@@ -79,7 +85,9 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
     def first_peak(options):
         first=min(options)
         return max((i for i in options if i<=first+1),key=lambda i:(quality(i),-i))
+    build_cache={}
     def build_between(lo,hi):
+        if (lo,hi) in build_cache: return build_cache[lo,hi]
         candidates=[]
         for i in range(max(2,lo+1,hi-16),hi-1):
             r=records.get(i)
@@ -92,19 +100,33 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
             explicit=('cue','BUILD') in src
             # A gradual rise must start below the eventual arrival; avoid
             # labeling a fully established groove as a buildup.
-            if (explicit or (growth>=.08 and pulse>=.08 and r['local']>=local_floor*.6)) and pre[0]<avg(features,hi,hi+4)[0]*.97:
+            layering=spectral(pre,late)>=.10 and pulse>=.08 and growth>=-.04
+            if (explicit or ((growth>=.06 and pulse>=.06 or layering) and r['local']>=local_floor*.6)) and (pre[0]<avg(features,hi,hi+4)[0]*.97 or layering):
                 candidates.append((i, .25*explicit+growth+.35*pulse+.03*min(3,r['phase_support']['4'])))
-        return max(candidates,key=lambda x:(x[1],-x[0]))[0] if candidates else None
+        result=max(candidates,key=lambda x:(x[1],-x[0]))[0] if candidates else None
+        build_cache[lo,hi]=result
+        return result
     def cycles(first):
         options=[]
         for second in arrivals:
             if second<first+8: continue
-            breaks=[i for i,r in records.items() if first+4<=i<=second-2 and r['breakdown']]
-            if not breaks: continue
-            # Require sustained reduction before renewed arrival.
+            # A real breakdown must persist before the next arrival.
+            breaks=[]
+            for i,r in records.items():
+                if not first+4<=i<=second-4 or not r['breakdown']: continue
+                before=avg(features,i-2,i)
+                quiet=avg(features,i,i+4)
+                if quiet[0]<=before[0]*.94: breaks.append(i)
+                elif r['pulse']<=-.20: breaks.append(i)
             for br in breaks:
                 build=build_between(br,second)
                 options.append((quality(second)+.5*quality(br)+.08*(build is not None),br,build,second))
+            # A mashup can have a separate groove return after a buildup
+            # without a quiet breakdown. Require a measured preparation and
+            # distinguish the destination from the preceding full groove.
+            build=build_between(first+3,second)
+            if build is not None and second-build>=2:
+                options.append((quality(second)+.15, None,build,second))
         return options
     old=slots.get(3)
     earlier=[i for i in arrivals if old is None or i<=old-4]
@@ -129,17 +151,39 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
         b=build_between(start,chosen)
         if b is not None: proposal[2]=b
     options=cycles(chosen)
-    if 4 in proposal: options=[c for c in options if c[1]==proposal[4]]
-    if 6 in proposal: options=[c for c in options if c[3]==proposal[6]]
-    if 5 in proposal: options=[c for c in options if c[1]<proposal[5]<c[3]]
-    if options:
-        _,br,b,second=max(options,key=lambda c:(c[0],-c[3],-c[1]))
-        proposal.setdefault(4,br)
+    # Reconsider a short or poorly supported established second cycle as
+    # a unit, not a set of immutable individual pads.
+    current_br=proposal.get(4)
+    current_second=proposal.get(6)
+    weak_cycle=current_second is not None and (
+        current_second-chosen<8 or
+        current_br is not None and current_second-current_br<4 or
+        current_second not in records or not records[current_second]['arrival'])
+    def compatible(c):
+        _,br,b,second=c
+        return ((4 not in proposal or br==proposal[4]) and
+                (6 not in proposal or second==proposal[6]) and
+                (5 not in proposal or (br if br is not None else chosen)<proposal[5]<second))
+    matching=[c for c in options if compatible(c)]
+    ranked=sorted(options,key=lambda c:(-c[0],c[3],c[1] if c[1] is not None else n))
+    report['cycle_options']=[dict(score=sc,breakdown=br,build=b,drop2=d) for sc,br,b,d in ranked[:20]]
+    if weak_cycle and ranked:
+        # Do not replace a legitimate quiet first cycle just to spread cues.
+        alternatives=[c for c in ranked if c[3]>=current_second+4 and c[1] is not None]
+        if alternatives:
+            best=alternatives[0]
+            old_score=quality(current_second) if current_second in records else 0.
+            if best[0]>=old_score+.15:
+                for k in (4,5,6): proposal.pop(k,None)
+                matching=[best]
+    if matching:
+        _,br,b,second=max(matching,key=lambda c:(c[0],-c[3],-(c[1] if c[1] is not None else n)))
+        if br is not None: proposal.setdefault(4,br)
         proposal.setdefault(6,second)
         if b is not None: proposal.setdefault(5,b)
     if 7 not in proposal:
         last=max(v for k,v in proposal.items() if k<7)
-        outs=[i for i,r in records.items() if i>last and i>=n//2 and end-i>=4 and r['breakdown'] and ('section','outro') in set(map(tuple,r['sources']))]
+        outs=[i for i,r in records.items() if i>last and i>=n//2 and end-i>=4 and r['breakdown'] and (('section','outro') in set(map(tuple,r['sources'])) or (i>=int(.70*n) and not any(j>i for j in arrivals) and r['pulse']<=-.15 and avg(features,i,end)[0]<=avg(features,i-2,i)[0]*.90))]
         if outs: proposal[7]=outs[0]
     ordered=sorted(proposal.items())
     if any(a[1]>=b[1] for a,b in zip(ordered,ordered[1:])):
