@@ -16,6 +16,21 @@ COLORS=['00FF00','FFFF00','FF0000','3388FF','FFA500','FF0000','A855F7','9CA3AF']
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
 def save(p,d):
     tmp=p.with_suffix('.tmp'); tmp.write_text(json.dumps(d,indent=2),encoding='utf-8'); tmp.replace(p)
+def profile_report_paths(work, profile, selection, limit):
+    stem=f'{profile}-{selection}-{limit}'
+    return work/f'{stem}.cues.json', work/f'{stem}.evidence.json'
+
+def write_failure_report(cache, failures):
+    report=cache/'last-failures.json'
+    try:
+        cache.mkdir(parents=True,exist_ok=True)
+        save(report,failures)
+    except OSError as exc:
+        print(f'Unable to save failed-track report: {exc}',file=sys.stderr)
+        return False
+    print(f'Failed-track report: {report}',file=sys.stderr)
+    return True
+
 def digest(p):
     with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
 def pcm_hash(p):
@@ -195,8 +210,7 @@ def run_main(argv=None):
                 evidence_path=work/'evidence.json'
             else:
                 cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues,a.selection)
-                result=work/f'{a.profile}-{a.selection}-{a.max_profile_cues}.cues.json'
-                evidence_path=work/f'{a.profile}-{a.max_profile_cues}.evidence.json'
+                result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
                 if evidence['truncated'] and not a.quiet:
                     print(f"{prefix} Exporting {len(cues)} of {evidence['candidate_count']} candidates; full list: {evidence_path}",flush=True)
             save(result,dict(meta=dict(source=str(f),version=__version__,profile=a.profile),cues=cues)); save(evidence_path,evidence)
@@ -224,8 +238,7 @@ def run_main(argv=None):
                 except OSError: pass
             print(f'{prefix} FAILED: {f.name}: {e}'+(f' | Log: {log}' if log else ''),file=sys.stderr,flush=True)
     if failures:
-        report=cache/'last-failures.json'; save(report,failures)
-        print(f'Failed-track report: {report}',file=sys.stderr)
+        write_failure_report(cache,failures)
     print(f'{ok} successful, {skip} skipped, {fail} failed | {time.monotonic()-started:.1f}s',flush=True)
     print(f'Analysis: {cache}' if a.preview else f'Output: {out}',flush=True)
     return int(bool(fail))
