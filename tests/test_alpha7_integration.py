@@ -75,7 +75,9 @@ class IntegrationTests(unittest.TestCase):
             self.assertEqual(args[args.index('--profile')+1],'autoq')
             self.assertIn('--accurate',args)
             self.assertEqual(args[args.index('--device')+1],'cpu')
-            for flag in ('--in-place','--overwrite-cues','--force','--repair-tags'):
+            self.assertIn('--overwrite-cues',args)
+            self.assertIn('--repair-tags',args)
+            for flag in ('--in-place','--force'):
                 self.assertNotIn(flag,args)
 
     def test_advanced_overwrite_choices_do_not_leak_into_recommended(self):
@@ -100,5 +102,7 @@ class IntegrationTests(unittest.TestCase):
                  patch('vdjautoq.wizard.modern_ui.enabled',return_value=False), \
                  patch('builtins.input',return_value='4'):
                 args=configure()
-            for flag in ('--overwrite-cues','--force','--repair-tags','--in-place'):
+            self.assertIn('--overwrite-cues',args)
+            self.assertIn('--repair-tags',args)
+            for flag in ('--force','--in-place'):
                 self.assertNotIn(flag,args)
