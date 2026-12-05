@@ -181,7 +181,7 @@ def configure():
         'processing':("File processing",["Separate output copies (recommended)","In-place with mandatory original backup"]),
         'overwrite':("Replace existing embedded cues?",["No","Yes"]),
         'force':("Replace previously exported files?",["No","Yes"]),
-        'repair':("Remove incompatible Serato marker tags on staged copies?",["No","Yes — existing Serato marker data will be lost from the result"]),
+        'repair':("Attempt lossless Markers2 envelope repair on staged copies?",["No","Yes — reject unrecoverable tags"]),
         'mode':("Terminal output",["Normal","Verbose","Quiet"]),
     }
     numbers={'threads':('CPU threads (1–16)',4,1,16),'limit':('Track limit (0 = all)',0,0,None),
