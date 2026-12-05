@@ -95,7 +95,8 @@ class Alpha7Tests(unittest.TestCase):
     def test_repair_normalizes_envelope_without_changing_marker_bytes(self):
         import base64
         from vdjautoq.safety import normalize_marker_payload
-        inner=b'\x01\x01'+b'LOOP\0'+bytes(range(1,90))+b'\0'
+        data=bytes(range(1,90))
+        inner=b'\x01\x01'+b'LOOP\0'+len(data).to_bytes(4,'big')+data+b'\0'
         encoded=base64.b64encode(inner)
         raw=b'\x01\x01'+encoded
         repaired=normalize_marker_payload(raw)
@@ -111,3 +112,24 @@ class Alpha7Tests(unittest.TestCase):
                     b'\x01\x01AQF\0',b'\x01\x01AAAA'):
             with self.subTest(raw=raw), self.assertRaises(ValueError):
                 normalize_marker_payload(raw)
+
+    def test_inner_marker_truncation_and_hidden_remainder(self):
+        import base64
+        from vdjautoq.safety import normalize_marker_payload
+        for inner in (b'\x01\x01LOOP\0\x00\x00\x00\x10abc',
+                      b'\x01\x01LOOP\0\x00\x00',
+                      b'\x01\x01\0hidden',
+                      b'\x01\x01COLOR'):
+            with self.subTest(inner=inner), self.assertRaises(ValueError):
+                normalize_marker_payload(b'\x01\x01'+base64.b64encode(inner))
+
+    def test_noncue_records_must_survive_write(self):
+        from unittest.mock import patch
+        from vdjautoq.safety import verify_noncue_markers
+        original=[(b'LOOP',b'loop payload'),(b'UNKNOWN',b'opaque')]
+        for actual in ([],original[:1],[(b'LOOP',b'changed'),original[1]],original[::-1]):
+            with patch('vdjautoq.safety.noncue_markers',return_value=actual):
+                with self.assertRaises(ValueError):
+                    verify_noncue_markers('staged.mp3',original)
+        with patch('vdjautoq.safety.noncue_markers',return_value=original):
+            verify_noncue_markers('staged.mp3',original)
