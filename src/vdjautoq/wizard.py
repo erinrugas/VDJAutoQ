@@ -1,5 +1,6 @@
 """Laravel-inspired terminal prompts, with plain-text fallback."""
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -97,10 +98,35 @@ def number(prompt, default, low, high=None):
 
 def path_prompt(prompt, example, default=None):
     hint=f"e.g. {example}" if default is None else f"default: {default}"
-    value=input(f"{prompt} ({hint}): ").strip()
-    if not value: return default
-    # Paths are literal, not shell commands. Spaces need no quotes.
-    return str(Path(value).expanduser())
+    print("  Spaces are allowed; no quotes needed. Supports ~, $HOME and ${VAR}.")
+    while True:
+        value=input(f"{prompt} ({hint}): ").strip()
+        if not value:
+            return default
+        # Accept copied shell-style outer quotes, but do not parse or execute shell syntax.
+        if len(value)>=2 and value[0] in ("'", '"') and value[-1]==value[0]:
+            value=value[1:-1]
+        if not value:
+            print("Enter a nonempty path, or press Enter without quotes.")
+            continue
+        unknown=[]
+        def expand(match):
+            name=match.group(1) or match.group(2)
+            if name not in os.environ:
+                unknown.append(name)
+                return match.group(0)
+            return os.environ[name]
+        value=re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)',expand,value)
+        if unknown:
+            print("Undefined environment variable: "+", ".join(dict.fromkeys(unknown)))
+            continue
+        if not value:
+            print("The expanded path is empty.")
+            continue
+        try:
+            return str(Path(value).expanduser())
+        except (RuntimeError, ValueError) as exc:
+            print(f"Invalid path: {exc}")
 
 def wizard():
     banner()
@@ -108,7 +134,7 @@ def wizard():
     if action>=2:
         return [["--doctor"],["--check-update"],["--update"],None][action-2]
     while True:
-        value=path_prompt("Music folder","~/Music/My Playlist")
+        value=path_prompt("Music folder","$HOME/Music/My Playlist")
         if value and Path(value).is_dir():
             source=Path(value).resolve()
             break
@@ -125,7 +151,7 @@ def wizard():
     if action==1:
         args+=["--preview"]
     else:
-        destination=path_prompt("Output folder","~/Music/My Playlist - AutoCued")
+        destination=path_prompt("Output folder","$HOME/Music/My Playlist - AutoCued")
         if destination: args+=["--output",destination]
         else: print("Using automatic separate output folder.")
     mode=choose("Terminal output",["Normal","Verbose","Quiet"])
