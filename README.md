@@ -70,6 +70,8 @@ If the command is not found, add the local binary directory to your PATH:
 
 ## Interactive mode
 
+The optional enhanced terminal UI uses Prompt Toolkit and Rich with the white, black and red VDJAutoQ theme, inline directory examples, Tab completion and a configuration review. Fresh installations include these libraries. When upgrading from alpha.6 (whose updater does not install dependencies), enable the enhanced UI once with `autoq --install-ui`. This installs only lightweight UI libraries in the existing virtual environment. Without them, the existing terminal wizard remains usable. The enhanced confirmation menu offers Run, Cancel or Restart configuration; individual-step back navigation is not yet implemented.
+
 Run `autoq` without arguments in a terminal, or `autoq --interactive`, for a Laravel-inspired arrow-key menu. Use ↑/↓ and Enter to select, or Ctrl+C to cancel. Basic terminals and `NO_COLOR` use numbered prompts instead. Directory prompts show example paths and accept `~`, `$HOME`, `$VAR` and `${VAR}` for defined environment variables. Spaces are allowed: type `$HOME/Music/My Playlist` without quotes. Matching outer quotes are also accepted for pasted paths. Undefined variables prompt you to try again. No shell commands are executed. Leave the output blank for the automatic separate folder. Direct shell commands still require quoting paths containing spaces. Choose music preparation, preview, dependency checks or updates. The preparation wizard asks for the folder, profile, selection method, cue count, threads, track limit, output folder and logging mode, then shows the equivalent command and asks before running. Direct flags remain available for scripting.
 
 ## Quick start

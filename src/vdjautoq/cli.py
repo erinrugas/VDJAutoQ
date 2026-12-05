@@ -9,6 +9,7 @@ import time, traceback
 from . import __version__
 from .refine import normalized_grid, measure_bass, refine
 from .profiles import PROFILES, profile_cues
+from . import modern_ui
 
 HOME=Path.home()
 NAMES=['Mix In','Build','Drop 1','Breakdown','Build 2','Drop 2','Mix Out','End']
@@ -116,9 +117,18 @@ def run_main(argv=None):
     updates.add_argument('--update',action='store_true',help='Install a newer published VDJAutoQ wheel')
     updates.add_argument('--check-update',action='store_true',help='Check for a newer version without installing')
     p.add_argument('--pre',action='store_true',help='Include pre-releases when checking or updating (alpha/beta/RC installs already include them)')
+    p.add_argument('--install-ui',action='store_true',help='Install optional lightweight terminal UI dependencies in the current venv')
     p.add_argument('--interactive',action='store_true',help='Open terminal setup wizard')
     p.add_argument('--selection',choices=('chronological','balanced','musical'),default='balanced',help='Alternative profile selection across the track (default: balanced)')
     a=p.parse_args(argv)
+    if a.install_ui:
+        if a.source is not None or a.update or a.check_update or a.doctor or a.interactive:
+            p.error('Use --install-ui as a separate maintenance command')
+        try:
+            return modern_ui.install_ui()
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            print(f'UI installation failed: {exc}',file=sys.stderr)
+            return 1
     if a.interactive or (argv is None and len(sys.argv)==1 and sys.stdin.isatty()):
         if not sys.stdin.isatty(): p.error('Interactive mode requires a terminal')
         from .wizard import wizard
@@ -236,10 +246,13 @@ def run_main(argv=None):
                 try:
                     with log.open('a',encoding='utf-8') as stream: traceback.print_exc(file=stream)
                 except OSError: pass
-            print(f'{prefix} FAILED: {f.name}: {e}'+(f' | Log: {log}' if log else ''),file=sys.stderr,flush=True)
+            print(f'{prefix} FAILED: {f.name}: {e if a.verbose else modern_ui.concise_error(e)}'+(f' | Log: {log}' if log else ''),file=sys.stderr,flush=True)
     if failures:
         write_failure_report(cache,failures)
-    print(f'{ok} successful, {skip} skipped, {fail} failed | {time.monotonic()-started:.1f}s',flush=True)
-    print(f'Analysis: {cache}' if a.preview else f'Output: {out}',flush=True)
+    if modern_ui.enabled() and not a.quiet and not a.verbose:
+        modern_ui.summary(ok,skip,fail,time.monotonic()-started,cache if a.preview else out,a.preview)
+    else:
+        print(f'{ok} successful, {skip} skipped, {fail} failed | {time.monotonic()-started:.1f}s',flush=True)
+        print(f'Analysis: {cache}' if a.preview else f'Output: {out}',flush=True)
     return int(bool(fail))
 if __name__=='__main__': raise SystemExit(main())

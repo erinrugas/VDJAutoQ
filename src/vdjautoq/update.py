@@ -90,6 +90,11 @@ def run_update(current, *, check_only=False, include_pre=False):
                 'from importlib.metadata import version; print(version("vdjautoq"))'], text=True).strip()
             if version_key(actual_version) != key:
                 raise RuntimeError(f'Installed version verification failed: {actual_version}')
+        if version_key(actual_version) >= version_key('0.9.0a7'):
+            try:
+                subprocess.run([sys.executable, '-m', 'vdjautoq.cli', '--install-ui'], check=True)
+            except (OSError, subprocess.CalledProcessError):
+                print('Optional terminal UI installation failed. Retry with autoq --install-ui.',file=sys.stderr)
         print(f'Updated VDJAutoQ to {tag}. AI engines and music were not modified.')
         return 0
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as exc:

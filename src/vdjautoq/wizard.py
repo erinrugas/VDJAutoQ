@@ -8,6 +8,8 @@ import termios
 import tty
 from pathlib import Path
 from . import __version__
+from . import modern_ui
+from .theme import ANSI_WHITE, ANSI_BLACK_BG, ANSI_RED, RESET, BANNER_COLORS
 
 def fancy():
     return (sys.stdin.isatty() and sys.stdout.isatty()
@@ -23,9 +25,9 @@ def banner():
             "╚██╗ ██╔╝██║  ██║██   ██║██╔══██║██║   ██║   ██║   ██║   ██║██║▄▄ ██║",
             " ╚████╔╝ ██████╔╝╚█████╔╝██║  ██║╚██████╔╝   ██║   ╚██████╔╝╚██████╔╝",
             "  ╚═══╝  ╚═════╝  ╚════╝ ╚═╝  ╚═╝ ╚═════╝    ╚═╝    ╚═════╝  ╚══▀▀═╝ "]
-        if shutil.get_terminal_size().columns >= max(map(len,lines)):
-            for line,color in zip(lines,[51,45,39,33,27,21]):
-                print(f"\033[38;5;{color}m{line}\033[0m")
+        if shutil.get_terminal_size().columns > max(map(len,lines)):
+            for line,color in zip(lines,BANNER_COLORS):
+                print(f"{ANSI_BLACK_BG}{color}{line}{RESET}")
         else:
             print("VDJAutoQ")
     else:
@@ -62,6 +64,8 @@ def choose(prompt, options, default=0):
             if not answer: return default
             if answer.isdigit() and 1<=int(answer)<=len(options): return int(answer)-1
             print("Choose a listed number.")
+    if modern_ui.enabled():
+        return modern_ui.select_option(prompt, options, default)
     fd=sys.stdin.fileno()
     old=termios.tcgetattr(fd)
     current=default
@@ -77,8 +81,8 @@ def choose(prompt, options, default=0):
             rows=["╭─ "+prompt+" "+"─"*max(0,width-len(prompt)-4)+"╮"]
             for i, option in enumerate(options):
                 mark="› ●" if i==current else "  ○"
-                color="\033[96m" if i==current else "\033[90m"
-                rows.append("│ "+color+mark+" "+option+"\033[0m"+" "*(width-len(option)-5)+"│")
+                color=ANSI_BLACK_BG+(ANSI_RED if i==current else ANSI_WHITE)
+                rows.append("│ "+color+mark+" "+option+RESET+" "*(width-len(option)-5)+"│")
             rows+=["╰"+"─"*width+"╯",NAVIGATION_FOOTER]
             for row in rows: sys.stdout.write("\r\033[2K"+row+"\n")
             sys.stdout.flush()
@@ -89,7 +93,7 @@ def choose(prompt, options, default=0):
             elif key=="enter":
                 sys.stdout.write(f"\033[{count}A")
                 for _ in range(count): sys.stdout.write("\r\033[2K\n")
-                sys.stdout.write(f"\033[{count}A\r\033[2K\033[96m◆\033[0m {prompt}: {options[current]}\n")
+                sys.stdout.write(f"\033[{count}A\r\033[2K{ANSI_RED}◆{RESET} {prompt}: {options[current]}\n")
                 return current
     finally:
         termios.tcsetattr(fd,termios.TCSADRAIN,old)
@@ -103,45 +107,50 @@ def number(prompt, default, low, high=None):
         if value.isdigit() and int(value)>=low and (high is None or int(value)<=high): return int(value)
         print("Invalid number.")
 
-def path_prompt(prompt, example, default=None):
+def expand_path(value):
+    value=value.strip()
+    if not value:
+        return None
+    if len(value)>=2 and value[0] in ("'", '"') and value[-1]==value[0]:
+        value=value[1:-1]
+    def expand(match):
+        name=match.group(1) or match.group(2)
+        if name not in os.environ:
+            raise ValueError("Undefined environment variable: "+name)
+        return os.environ[name]
+    value=re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)',expand,value)
+    if not value:
+        raise ValueError("The expanded path is empty.")
+    if any(ord(c)<32 or ord(c)==127 for c in value):
+        raise ValueError("Control characters are not allowed in folder paths.")
+    return str(Path(value).expanduser())
+
+def path_prompt(prompt, example, default=None, existing=False):
+    if modern_ui.enabled():
+        return modern_ui.directory_input(prompt,example,expand_path,default,existing)
     hint=f"e.g. {example}" if default is None else f"default: {default}"
     print("  Spaces are allowed; no quotes needed. Supports ~, $HOME and ${VAR}.")
     while True:
-        value=input(f"{prompt} ({hint}): ").strip()
-        if not value:
-            return default
-        # Accept copied shell-style outer quotes, but do not parse or execute shell syntax.
-        if len(value)>=2 and value[0] in ("'", '"') and value[-1]==value[0]:
-            value=value[1:-1]
-        if not value:
-            print("Enter a nonempty path, or press Enter without quotes.")
-            continue
-        unknown=[]
-        def expand(match):
-            name=match.group(1) or match.group(2)
-            if name not in os.environ:
-                unknown.append(name)
-                return match.group(0)
-            return os.environ[name]
-        value=re.sub(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)',expand,value)
-        if unknown:
-            print("Undefined environment variable: "+", ".join(dict.fromkeys(unknown)))
-            continue
-        if not value:
-            print("The expanded path is empty.")
-            continue
         try:
-            return str(Path(value).expanduser())
+            return expand_path(input(f"{prompt} ({hint}): ")) or default
         except (RuntimeError, ValueError) as exc:
-            print(f"Invalid path: {exc}")
+            print(str(exc))
 
 def wizard():
     banner()
+    if modern_ui.terminal_ok() and not modern_ui.available():
+        print('Enhanced terminal UI is optional. Run autoq --install-ui to enable it.')
+    while True:
+        args=configure()
+        if args is None or args != ['__back__']:
+            return args
+
+def configure():
     action=choose("What would you like to do?",["Prepare music","Preview cues only","Check dependencies","Check for updates","Update software","Exit"])
     if action>=2:
         return [["--doctor"],["--check-update"],["--update"],None][action-2]
     while True:
-        value=path_prompt("Music folder","$HOME/Music/My Playlist")
+        value=path_prompt("Music folder","$HOME/Music/My Playlist",existing=True)
         if value and Path(value).is_dir():
             source=Path(value).resolve()
             break
@@ -163,5 +172,13 @@ def wizard():
         else: print("Using automatic separate output folder.")
     mode=choose("Terminal output",["Normal","Verbose","Quiet"])
     if mode: args+=["--verbose" if mode==1 else "--quiet"]
-    print("\n"+shlex.join(["autoq",*args]))
+    command=shlex.join(["autoq",*args])
+    if modern_ui.enabled():
+        settings=[("Music folder",source),("Profile",profile),("Action","Preview" if action==1 else "Prepare music")]
+        settings.extend((args[i].removeprefix("--"),args[i+1]) for i in range(1,len(args)-1) if args[i] in ("--output","--threads","--limit","--selection","--max-profile-cues"))
+        settings.append(("Output detail",["Normal","Verbose","Quiet"][mode]))
+        modern_ui.review_configuration(settings,command)
+        choice=choose("Proceed?",["Cancel","Run","Restart configuration"])
+        return args if choice==1 else ["__back__"] if choice==2 else None
+    print("\n"+command)
     return args if choose("Proceed?",["No","Yes"])==1 else None
