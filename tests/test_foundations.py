@@ -1,4 +1,7 @@
 import unittest
+import tempfile
+from pathlib import Path
+from vdjautoq.cli import profile_report_paths, write_failure_report, load
 from unittest.mock import patch
 from vdjautoq.profiles import profile_cues
 from vdjautoq.wizard import choose, number
@@ -23,3 +26,25 @@ class FoundationTests(unittest.TestCase):
     def test_number_validation(self):
         with patch('builtins.input',side_effect=['17','0','8']):
             self.assertEqual(number('Threads',4,1,16),8)
+
+    def test_profile_evidence_isolated_by_selection(self):
+        with tempfile.TemporaryDirectory() as td:
+            work=Path(td)
+            a=profile_report_paths(work,'native','chronological',8)
+            b=profile_report_paths(work,'native','balanced',8)
+            self.assertEqual(a[1].name,'native-chronological-8.evidence.json')
+            self.assertEqual(b[1].name,'native-balanced-8.evidence.json')
+            self.assertEqual(len(set(a+b)),4)
+
+    def test_failure_report_creates_missing_cache(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache=Path(td)/'missing'/'cache'
+            failures=[dict(file='unreadable.mp3',error='permission denied')]
+            self.assertTrue(write_failure_report(cache,failures))
+            self.assertEqual(load(cache/'last-failures.json'),failures)
+
+    def test_failure_report_io_error_does_not_raise(self):
+        with tempfile.TemporaryDirectory() as td:
+            cache=Path(td)/'not-a-directory'
+            cache.write_text('blocked')
+            self.assertFalse(write_failure_report(cache,[dict(file='bad.mp3')]))
