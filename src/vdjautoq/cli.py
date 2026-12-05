@@ -8,6 +8,7 @@ from contextlib import redirect_stdout, redirect_stderr
 import time, traceback
 from . import __version__
 from .refine import normalized_grid, measure_bass, refine
+from .profiles import PROFILES, profile_cues
 
 HOME=Path.home()
 NAMES=['Mix In','Build','Drop 1','Breakdown','Build 2','Drop 2','Mix Out','End']
@@ -84,6 +85,8 @@ def main():
     p.add_argument('--cue-fighter-dir',type=Path,default=Path(os.getenv('AUTOQ_CUE_FIGHTER_DIR',str(HOME/'cue-fighter'))),help='Cue Fighter checkout directory (AUTOQ_CUE_FIGHTER_DIR; default: ~/cue-fighter)')
     p.add_argument('--structure-cli',type=Path,default=Path(os.getenv('AUTOQ_STRUCTURE_CLI',str(HOME/'AutoCue-Structure/.venv/bin/all-in-one-infer'))),help='All-In-One executable (AUTOQ_STRUCTURE_CLI)')
     p.add_argument('--cache-dir',type=Path,default=Path(os.getenv('AUTOQ_CACHE_DIR',str(HOME/'AutoCue-V9-Cache'))),help='Analysis and logs directory (AUTOQ_CACHE_DIR; default: ~/AutoCue-V9-Cache)')
+    p.add_argument('--profile', choices=PROFILES, default='autoq', help='Cue layout: autoq (default), native, structure, hybrid')
+    p.add_argument('--max-profile-cues', type=int, choices=range(1,17), default=8, metavar='N', help='Alternative profiles: export first N chronological cues (1–16, default 8); full candidate list stays cached')
     output_mode=p.add_mutually_exclusive_group()
     output_mode.add_argument('-v','--verbose',action='store_true',help='Show engine output, cue timestamps and paths')
     output_mode.add_argument('-q','--quiet',action='store_true',help='Show only final summary and errors during analysis')
@@ -103,7 +106,7 @@ def main():
         for name,ok in checks.items(): print(f'{"OK" if ok else "MISSING"}: {name}')
         return int(not all(checks.values()))
     if a.source is None: p.error('source folder required (or use --doctor)')
-    if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued')
+    if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile if a.profile!='autoq' else ''))
     if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
     src=a.source.expanduser().resolve(); out=a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
     if not src.is_dir() or a.limit<0 or not 1<=a.threads<=16 or out==src or out.is_relative_to(src) or src.is_relative_to(out): p.error('Use separate, non-overlapping source and output directories; limit >= 0')
@@ -156,24 +159,33 @@ def main():
                         if 'segments' in d and 'downbeats' in d: results.append(d)
                     if len(results)!=1: raise ValueError('Expected exactly one structure JSON')
                     save(structurefile,results[0])
-            structure=load(structurefile); cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration'])
-            grid=normalized_grid(data['downbeats'],data['duration'])
-            try:
-                bassfile=work/'bass-v1.json'
-                cached=load(bassfile) if bassfile.exists() else {}
-                if cached.get('grid')!=grid or len(cached.get('values',[]))!=len(grid)-1:
-                    cached=dict(grid=grid,values=measure_bass(f,grid))
-                    save(bassfile,cached)
-                cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
-            except Exception:
-                # Supporting audio evidence is optional; do not discard a usable
-                # pretrained-model result if the extra feature cannot be measured.
-                with log.open('a',encoding='utf-8') as stream:
-                    stream.write('Refinement unavailable; using baseline selector.\n')
-                    traceback.print_exc(file=stream)
-                if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
-            result=work/'fusion.cues.json'
-            save(result,dict(meta=dict(source=str(f),version=__version__),cues=cues)); save(work/'evidence.json',evidence)
+            structure=load(structurefile)
+            if a.profile == 'autoq':
+                cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration'])
+                grid=normalized_grid(data['downbeats'],data['duration'])
+                try:
+                    bassfile=work/'bass-v1.json'
+                    cached=load(bassfile) if bassfile.exists() else {}
+                    if cached.get('grid')!=grid or len(cached.get('values',[]))!=len(grid)-1:
+                        cached=dict(grid=grid,values=measure_bass(f,grid))
+                        save(bassfile,cached)
+                    cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+                except Exception:
+                    # Supporting audio evidence is optional; do not discard a usable
+                    # pretrained-model result if the extra feature cannot be measured.
+                    with log.open('a',encoding='utf-8') as stream:
+                        stream.write('Refinement unavailable; using baseline selector.\n')
+                        traceback.print_exc(file=stream)
+                    if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
+                result=work/'fusion.cues.json'
+                evidence_path=work/'evidence.json'
+            else:
+                cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues)
+                result=work/f'{a.profile}-{a.max_profile_cues}.cues.json'
+                evidence_path=work/f'{a.profile}-{a.max_profile_cues}.evidence.json'
+                if evidence['truncated'] and not a.quiet:
+                    print(f"{prefix} Exporting {len(cues)} of {evidence['candidate_count']} candidates; full list: {evidence_path}",flush=True)
+            save(result,dict(meta=dict(source=str(f),version=__version__,profile=a.profile),cues=cues)); save(evidence_path,evidence)
             if a.verbose: print([(c['label'],c['ms']) for c in cues],flush=True)
             if not a.preview:
                 dest.parent.mkdir(parents=True,exist_ok=True)
