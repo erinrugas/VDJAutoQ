@@ -16,6 +16,21 @@ COLORS=['00FF00','FFFF00','FF0000','3388FF','FFA500','FF0000','A855F7','9CA3AF']
 def load(p): return json.loads(p.read_text(encoding='utf-8'))
 def save(p,d):
     tmp=p.with_suffix('.tmp'); tmp.write_text(json.dumps(d,indent=2),encoding='utf-8'); tmp.replace(p)
+def profile_report_paths(work, profile, selection, limit):
+    stem=f'{profile}-{selection}-{limit}'
+    return work/f'{stem}.cues.json', work/f'{stem}.evidence.json'
+
+def write_failure_report(cache, failures):
+    report=cache/'last-failures.json'
+    try:
+        cache.mkdir(parents=True,exist_ok=True)
+        save(report,failures)
+    except OSError as exc:
+        print(f'Unable to save failed-track report: {exc}',file=sys.stderr)
+        return False
+    print(f'Failed-track report: {report}',file=sys.stderr)
+    return True
+
 def digest(p):
     with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
 def pcm_hash(p):
@@ -78,6 +93,13 @@ def run_engine(command, *, cwd, log, verbose=False):
             subprocess.run(command, cwd=cwd, check=True, stdout=stream, stderr=subprocess.STDOUT)
 
 def main():
+    try:
+        return run_main()
+    except (KeyboardInterrupt, EOFError):
+        print('\nCancelled. Completed exports and saved caches retained.',file=sys.stderr)
+        return 130
+
+def run_main(argv=None):
     p=argparse.ArgumentParser(prog='autoq',description=__doc__)
     p.add_argument('source',type=Path,nargs='?',help='Source folder; recursively scan MP3 files'); p.add_argument('--output',type=Path,help='Separate export folder (default: source name + " - AutoCued")')
     p.add_argument('--limit',type=int,default=0,help='0 = unlimited (default)'); p.add_argument('--threads',type=int,default=4,help='CPU thread setting, 1–16 (default: 4)')
@@ -86,7 +108,7 @@ def main():
     p.add_argument('--structure-cli',type=Path,default=Path(os.getenv('AUTOQ_STRUCTURE_CLI',str(HOME/'AutoCue-Structure/.venv/bin/all-in-one-infer'))),help='All-In-One executable (AUTOQ_STRUCTURE_CLI)')
     p.add_argument('--cache-dir',type=Path,default=Path(os.getenv('AUTOQ_CACHE_DIR',str(HOME/'AutoCue-V9-Cache'))),help='Analysis and logs directory (AUTOQ_CACHE_DIR; default: ~/AutoCue-V9-Cache)')
     p.add_argument('--profile', choices=PROFILES, default='autoq', help='Cue layout: autoq (default), native, structure, hybrid')
-    p.add_argument('--max-profile-cues', type=int, choices=range(1,17), default=8, metavar='N', help='Alternative profiles: export first N chronological cues (1–16, default 8); full candidate list stays cached')
+    p.add_argument('--max-profile-cues', type=int, choices=range(1,17), default=8, metavar='N', help='Alternative profiles: export up to N selected cues (1–16, default 8); full candidate list stays cached')
     output_mode=p.add_mutually_exclusive_group()
     output_mode.add_argument('-v','--verbose',action='store_true',help='Show engine output, cue timestamps and paths')
     output_mode.add_argument('-q','--quiet',action='store_true',help='Show only final summary and errors during analysis')
@@ -94,7 +116,14 @@ def main():
     updates.add_argument('--update',action='store_true',help='Install a newer published VDJAutoQ wheel')
     updates.add_argument('--check-update',action='store_true',help='Check for a newer version without installing')
     p.add_argument('--pre',action='store_true',help='Include pre-releases when checking or updating (alpha/beta/RC installs already include them)')
-    a=p.parse_args()
+    p.add_argument('--interactive',action='store_true',help='Open terminal setup wizard')
+    p.add_argument('--selection',choices=('chronological','balanced','musical'),default='balanced',help='Alternative profile selection across the track (default: balanced)')
+    a=p.parse_args(argv)
+    if a.interactive or (argv is None and len(sys.argv)==1 and sys.stdin.isatty()):
+        if not sys.stdin.isatty(): p.error('Interactive mode requires a terminal')
+        from .wizard import wizard
+        args=wizard()
+        return run_main(args) if args is not None else 0
     if a.update or a.check_update:
         if a.source is not None or a.doctor: p.error('Use update commands separately from analysis or --doctor')
         from .update import run_update
@@ -106,7 +135,7 @@ def main():
         for name,ok in checks.items(): print(f'{"OK" if ok else "MISSING"}: {name}')
         return int(not all(checks.values()))
     if a.source is None: p.error('source folder required (or use --doctor)')
-    if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile if a.profile!='autoq' else ''))
+    if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile+' - '+a.selection if a.profile!='autoq' else ''))
     if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
     src=a.source.expanduser().resolve(); out=a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
     if not src.is_dir() or a.limit<0 or not 1<=a.threads<=16 or out==src or out.is_relative_to(src) or src.is_relative_to(out): p.error('Use separate, non-overlapping source and output directories; limit >= 0')
@@ -117,8 +146,8 @@ def main():
     import torch, soundfile as sf
     from beat_this.inference import File2Beats
     torch.set_num_threads(a.threads); model=None
-    files=sorted(f for f in src.rglob('*') if f.is_file() and not f.is_symlink() and f.suffix.lower()=='.mp3' and f.resolve().is_relative_to(src)); files=files[:a.limit] if a.limit else files
-    started=time.monotonic(); ok=skip=fail=0
+    files=sorted(f for f in src.rglob('*') if f.is_file() and not f.is_symlink() and not f.name.startswith('._') and f.suffix.lower()=='.mp3' and f.resolve().is_relative_to(src)); files=files[:a.limit] if a.limit else files
+    started=time.monotonic(); ok=skip=fail=0; failures=[]
     if not a.quiet: print(f'VDJAutoQ {__version__} | {len(files)} MP3 files | {a.threads} CPU threads'+(' | Preview' if a.preview else ''),flush=True)
     if not files: print('No MP3 files found'); return 1
     for i,f in enumerate(files,1):
@@ -180,9 +209,8 @@ def main():
                 result=work/'fusion.cues.json'
                 evidence_path=work/'evidence.json'
             else:
-                cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues)
-                result=work/f'{a.profile}-{a.max_profile_cues}.cues.json'
-                evidence_path=work/f'{a.profile}-{a.max_profile_cues}.evidence.json'
+                cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues,a.selection)
+                result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
                 if evidence['truncated'] and not a.quiet:
                     print(f"{prefix} Exporting {len(cues)} of {evidence['candidate_count']} candidates; full list: {evidence_path}",flush=True)
             save(result,dict(meta=dict(source=str(f),version=__version__,profile=a.profile),cues=cues)); save(evidence_path,evidence)
@@ -198,13 +226,19 @@ def main():
                 if a.verbose: print('Verified identical decoded audio:',dest,flush=True)
             ok+=1
             if not a.quiet: print(f'{prefix} Done: {len(cues)} cues | '+('Preview only' if a.preview else 'Audio verified')+f' | {time.monotonic()-track_start:.1f}s',flush=True)
+        except KeyboardInterrupt:
+            print(f'\nCancelled: {ok} successful, {skip} skipped, {fail} failed; {len(files)-i+1} not completed. Resume using the same command.',file=sys.stderr,flush=True)
+            return 130
         except Exception as e:
             fail+=1
+            failures.append(dict(file=str(f),error=str(e),log=str(log) if log else None))
             if log is not None:
                 try:
                     with log.open('a',encoding='utf-8') as stream: traceback.print_exc(file=stream)
                 except OSError: pass
             print(f'{prefix} FAILED: {f.name}: {e}'+(f' | Log: {log}' if log else ''),file=sys.stderr,flush=True)
+    if failures:
+        write_failure_report(cache,failures)
     print(f'{ok} successful, {skip} skipped, {fail} failed | {time.monotonic()-started:.1f}s',flush=True)
     print(f'Analysis: {cache}' if a.preview else f'Output: {out}',flush=True)
     return int(bool(fail))

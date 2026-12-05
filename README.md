@@ -68,6 +68,10 @@ If the command is not found, add the local binary directory to your PATH:
 - Fish: `fish_add_path ~/.local/bin`
 - Bash/Zsh: `export PATH="$HOME/.local/bin:$PATH"` (add to your shell configuration to persist it).
 
+## Interactive mode
+
+Run `autoq` without arguments in a terminal, or `autoq --interactive`, for a numbered menu. Choose music preparation, preview, dependency checks or updates. The preparation wizard asks for the folder, profile, selection method, cue count, threads, track limit, output folder and logging mode, then shows the equivalent command and asks before running. Direct flags remain available for scripting.
+
 ## Quick start
 
 ### Try five tracks first
@@ -141,7 +145,7 @@ Choose a profile to compare different interpretations of the same cached predict
 | `--profile native` | Cached Cue Fighter candidate labels, timestamps and colors; no additional snapping or relabeling. |
 | `--profile structure` | All-In-One section starts and original section labels, with wrapper-assigned colors. |
 | `--profile hybrid` | Combine native candidates with additional structure boundaries; prefer native labels within 150 ms. |
-| `--max-profile-cues N` | Alternative profiles only: export the first N chronological candidates (1–16, default 8). |
+| `--max-profile-cues N` | Alternative profiles only: export up to N candidates (1–16, default 8). |
 
 ```bash
 autoq "$HOME/Music/MyPlaylist" --profile native --limit 5
@@ -149,7 +153,9 @@ autoq "$HOME/Music/MyPlaylist" --profile structure --limit 5
 autoq "$HOME/Music/MyPlaylist" --profile hybrid --max-profile-cues 16 --limit 5
 ```
 
-Alternative profiles use the same cached detector settings as AutoQ (sensitivity 0.5, snap off, maximum 64 detector candidates), not Cue Fighter's standalone defaults. They still run all required engines when caches are missing. They do not force downbeat alignment. Candidate reports retain the full valid list even if the export is limited; profile-specific JSON files are stored alongside the existing analysis. The first N selection is intentionally simple for comparison, not a quality ranking. More than eight cues may require another pad bank or may not be imported by every DJ application or writer version. Use separate output directories to compare profiles; automatic output names include the alternative profile name, and existing copies are skipped. No changes to original music or VirtualDJ database.
+Alternative profiles use the same cached detector settings as AutoQ (sensitivity 0.5, snap off, maximum 64 detector candidates), not Cue Fighter's standalone defaults. They still run all required engines when caches are missing. They do not force downbeat alignment. Candidate reports retain the full valid list even if the export is limited; profile-specific JSON files are stored alongside the existing analysis. Alternative selection modes: `--selection balanced` (default) favors whole-track coverage, `--selection musical` adds heuristic label and structural agreement weights, and `--selection chronological` preserves first-N diagnostics. These modes only select actual candidates; they do not guarantee musical correctness. The AutoQ fixed layout is unchanged. More than eight cues may require another pad bank or may not be imported by every DJ application or writer version. Use separate output directories to compare profiles; automatic output names include the alternative profile and selection names, and existing copies are skipped. No changes to original music or VirtualDJ database.
+
+AppleDouble files (names starting with `._`) are excluded from MP3 scanning. Ctrl+C exits with status 130 and retains completed exports and saved caches. Completed batches with failures save `last-failures.json` in the cache.
 
 ### Terminal output
 
