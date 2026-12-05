@@ -200,8 +200,12 @@ def configure():
     def typed_count(key,prompt,default):
         low,high=bounds[key]
         return number(prompt,answers.get(key,default),low,high)
+    def effective_answers():
+        if answers['setup']: return answers
+        return {**defaults, **{k:answers[k] for k in ('source','threads','limit','output')},
+                'overwrite':int(action==0),'repair':int(action==0)}
     def make_args():
-        a=answers if answers['setup'] else {**defaults, **{k:answers[k] for k in ('source','threads','limit','output')}}
+        a=effective_answers()
         args=[a['source'],'--profile',["autoq","native","structure","hybrid"][a['profile']]]
         if a['profile']:
             args+=['--selection',["balanced","musical","chronological"][a['selection']],'--max-profile-cues',str(a['max_cues'])]
@@ -224,10 +228,10 @@ def configure():
         if key=='review':
             args=make_args()
             command=shlex.join(['autoq',*args])
-            a=answers if answers['setup'] else {**defaults, **{k:answers[k] for k in ('source','threads','limit','output')}}
-            rows=[('Music',a['source']),('Output','Preview only' if action==1 else 'Original files (backed up)' if a['processing'] else a['output'] or 'Automatic separate folder'),('Tracks',a['limit'] or 'All'),('Profile',['AutoQ','Native','Structure','Hybrid'][a['profile']]),('Analysis','Fast' if a['speed'] else 'Accurate'),('CPU threads',a['threads']),('Device',['CPU','Auto','CUDA / ROCm'][a['device']]),('Existing cues','Replace' if a['overwrite'] and action==0 else 'Keep')]
+            a=effective_answers()
+            rows=[('Music',a['source']),('Output','Preview only' if action==1 else 'Original files (backed up)' if a['processing'] else a['output'] or 'Automatic separate folder'),('Tracks',a['limit'] or 'All'),('Profile',['AutoQ','Native','Structure','Hybrid'][a['profile']]),('Analysis','Fast' if a['speed'] else 'Accurate'),('CPU threads',a['threads']),('Device',['CPU','Auto','CUDA / ROCm'][a['device']]),('Existing cues','Replace on copies' if a['overwrite'] and action==0 and not a['processing'] else 'Replace in original (backed up)' if a['overwrite'] and action==0 else 'Keep')]
             if action==0:
-                rows.extend([('Existing exports','Replace' if a['overwrite'] and a['force'] and not a['processing'] else 'Keep'),('Tag repair','Attempt recovery' if a['overwrite'] and a['repair'] else 'Off')])
+                rows.extend([('Existing exports','Replace' if a['overwrite'] and a['force'] and not a['processing'] else 'Keep'),('Tag repair','Recover input and generated tags' if a['overwrite'] and a['repair'] else 'Generated tags only')])
             if a['setup']: rows.extend([('Batch size',a['batch']),('Logging',['Normal','Verbose','Quiet'][a['mode']])])
             if modern_ui.enabled(): modern_ui.review_configuration(rows,command,show_command=bool(a['setup']))
             else:
