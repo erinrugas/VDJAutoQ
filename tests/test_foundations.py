@@ -56,3 +56,17 @@ class FoundationTests(unittest.TestCase):
     def test_blank_path_is_not_current_directory(self):
         with patch('builtins.input',return_value=''):
             self.assertIsNone(path_prompt('Folder','~/Music'))
+
+    def test_path_variables_and_optional_quotes(self):
+        with patch.dict('os.environ',{'AUTOQ_TEST_MUSIC':'/tmp/My Music'}):
+            for value in ('$AUTOQ_TEST_MUSIC/Playlist', '${AUTOQ_TEST_MUSIC}/Playlist', '"$AUTOQ_TEST_MUSIC/Playlist"', "'$AUTOQ_TEST_MUSIC/Playlist'"):
+                with patch('builtins.input',return_value=value):
+                    self.assertEqual(path_prompt('Folder','~/Music'),'/tmp/My Music/Playlist')
+
+    def test_unknown_variable_reprompts(self):
+        with patch.dict('os.environ',{'HOME':'/tmp/home'},clear=True), patch('builtins.input',side_effect=['$AUTOQ_MISSING/Playlist','$HOME/Music']):
+            self.assertEqual(path_prompt('Folder','~/Music'),'/tmp/home/Music')
+
+    def test_path_is_not_shell_execution(self):
+        with patch('builtins.input',return_value='/tmp/Music; echo hello'):
+            self.assertEqual(path_prompt('Folder','~/Music'),'/tmp/Music; echo hello')
