@@ -13,6 +13,7 @@ from . import modern_ui, safety
 from .musical import classify
 from .transitions import measure_bands, improve
 from .arrangement import measure_arrangement, adapt
+from .groove import measure_rhythm, select_groove
 from .engine_batch import distinct_stem_batches
 
 HOME=Path.home()
@@ -323,6 +324,13 @@ def run_main(argv=None):
                             if digest(f)!=sha: raise ValueError('Source changed during arrangement analysis')
                             save(arrangementfile,arrangement)
                         cues,evidence=adapt(data['candidates'],structure,grid,arrangement['values'],cues,evidence)
+                        rhythmfile=work/'rhythm-v1.json'
+                        rhythm=load(rhythmfile) if rhythmfile.exists() else {}
+                        if rhythm.get('grid')!=grid or len(rhythm.get('values',[]))!=len(grid)-1:
+                            rhythm=dict(grid=grid,values=measure_rhythm(f,grid))
+                            if digest(f)!=sha: raise ValueError('Source changed during rhythmic analysis')
+                            save(rhythmfile,rhythm)
+                        cues,evidence=select_groove(data['candidates'],structure,grid,arrangement['values'],rhythm['values'],cues,evidence)
                     except StopIteration:
                         pass
                     except Exception:
