@@ -52,3 +52,30 @@ def verify_markers(path, cues):
     if not cues or len(frames)!=1 or not frames[0].data:
         raise ValueError('Missing or ambiguous Serato Markers2 payload')
     return True
+
+def verify_cues(writer, path, expected):
+    """Read back exact slot, millisecond, label and RGB values via Cue Fighter."""
+    import json
+    import subprocess
+    def canonical(cues):
+        result={}
+        for cue in cues:
+            index=cue['index']
+            if type(index) is not int or not 0<=index<=15 or index in result:
+                raise ValueError('Invalid or duplicate cue slot')
+            ms=cue['ms']
+            if type(ms) is not int or ms<0:
+                raise ValueError('Invalid cue timestamp')
+            color=cue.get('color')
+            label=cue.get('label') or ''
+            result[index]=(ms,label,color.lstrip('#').upper() if color else None)
+        return result
+    actual=canonical(json.loads(subprocess.check_output([str(writer),'read',str(path)],text=True))['cues'])
+    wanted=canonical(expected)
+    if not wanted or actual.keys()!=wanted.keys():
+        raise ValueError('Embedded cue slots differ from requested slots')
+    for index,(ms,label,color) in wanted.items():
+        a_ms,a_label,a_color=actual[index]
+        if (ms,label)!=(a_ms,a_label) or (color is not None and color!=a_color):
+            raise ValueError(f'Embedded cue {index+1} differs from requested timestamp, label or color')
+    return True
