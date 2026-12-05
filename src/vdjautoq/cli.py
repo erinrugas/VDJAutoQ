@@ -93,7 +93,7 @@ def main():
     if not src.is_dir() or a.limit<0 or not 1<=a.threads<=16 or out==src or out.is_relative_to(src) or src.is_relative_to(out): p.error('Use separate, non-overlapping source and output directories; limit >= 0')
     if not shutil.which('ffmpeg'): p.error('ffmpeg not found')
     for x in (uv,writer,aio):
-        if not x.is_file(): p.error(f'Missing executable: {x}')
+        if not Path(x).is_file(): p.error(f'Missing executable: {x}')
     os.environ.update(OMP_NUM_THREADS=str(a.threads),MKL_NUM_THREADS=str(a.threads),OPENBLAS_NUM_THREADS=str(a.threads))
     import torch, soundfile as sf
     from beat_this.inference import File2Beats
