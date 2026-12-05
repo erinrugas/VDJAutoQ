@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (alpha.7)
+
+- Recolor the existing ASCII banner and terminal menus with the white, black and red brand palette.
+- Add optional Prompt Toolkit menus, inline path placeholders, directory completion and Rich configuration and batch summaries.
+- Add `--install-ui` for lightweight dependencies and retain a dependency-free fallback for alpha.6 upgrades.
+- Shorten engine failure messages outside verbose mode; retain detailed failure reports.
+
 ## 0.9.0-alpha.6
 
 - Add a gradient VDJAutoQ banner, arrow-key selection menus, descriptive options and example directory paths; remove the Interactive setup heading.
