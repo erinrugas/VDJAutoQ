@@ -112,7 +112,8 @@ def adapt(raw, structure, grid, features, baseline, evidence):
             if slot not in slots: continue
             anchor=slots[slot]; old=records.get(anchor)
             if not old or old['arrival'] or ('cue','BUILD') not in old['sources']: continue
-            nearby=[i for i in arrivals if anchor<i<=anchor+4 and i<slots.get(slot+1,slots.get(8,len(grid)-1))]
+            boundary=min([i for i,p in points.items() if i>anchor and (('section','bridge') in p and any(('cue',l) in p for l in ('BREAK','BREAKDOWN','CUT')) or any(('cue',l) in p for l in ('BREAK','BREAKDOWN')) and any(k=='section' for k,l in p))]+[slots.get(slot+1,slots.get(8,len(grid)-1))])
+            nearby=[i for i in arrivals if anchor<i<=anchor+4 and i<boundary]
             if nearby and put(slot,nearby[0],'Local corroborated arrival after explicit buildup','moderate'):
                 if build not in slots: put(build,anchor,'Explicit buildup before corrected arrival','moderate')
         # Fill a missing second cycle only after supported rhythmic reduction.
