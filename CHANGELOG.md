@@ -6,7 +6,9 @@
 - Automatically normalize newly generated unreadable marker envelopes before requiring semantic readback, non-cue record preservation and audio verification.
 - Add cached multi-band and arrangement features (spectral shape, pitch-class proxy, rhythmic spectral flux) for experimental accurate-mode refinement. Use track-relative energy contrast, corroborated chorus arrivals and distinct cycle evidence; retain high-contrast results when applying continuous-energy rules.
 - Record arrangement candidates, repeated chorus similarity and heuristic confidence for changes. No new pretrained model or genre classifier; real-world musical accuracy is not yet established.
-- Add synthetic regressions for continuous grooves, local buildup correction, repeated choruses, high-contrast preservation and safe fallback.
+- Add whole-track rhythmic transition evidence using 16 relative bar subdivisions, low/high onset patterns, arrangement novelty and relative phrase support. Permit independently corroborated native or chorus arrivals without requiring both model labels; retain distinct-cycle and chronological safeguards.
+- Cache rhythm measurements separately in rhythm-v1.json; preserve existing model caches and fast mode.
+- Add synthetic regressions for continuous grooves, local buildup correction, repeated choruses, high-contrast preservation, syncopated groove transitions and safe fallback.
 
 ## 0.9.0-alpha.8
 
