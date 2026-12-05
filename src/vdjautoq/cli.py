@@ -7,6 +7,7 @@ from pathlib import Path
 from contextlib import redirect_stdout, redirect_stderr
 import time, traceback
 from . import __version__
+from .refine import normalized_grid, measure_bass, refine
 
 HOME=Path.home()
 NAMES=['Mix In','Build','Drop 1','Breakdown','Build 2','Drop 2','Mix Out','End']
@@ -155,8 +156,24 @@ def main():
                         if 'segments' in d and 'downbeats' in d: results.append(d)
                     if len(results)!=1: raise ValueError('Expected exactly one structure JSON')
                     save(structurefile,results[0])
-            structure=load(structurefile); cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration']); result=work/'fusion.cues.json'
-            save(result,dict(meta=dict(source=str(f),version='0.9-experimental'),cues=cues)); save(work/'evidence.json',evidence)
+            structure=load(structurefile); cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration'])
+            grid=normalized_grid(data['downbeats'],data['duration'])
+            try:
+                bassfile=work/'bass-v1.json'
+                cached=load(bassfile) if bassfile.exists() else {}
+                if cached.get('grid')!=grid or len(cached.get('values',[]))!=len(grid)-1:
+                    cached=dict(grid=grid,values=measure_bass(f,grid))
+                    save(bassfile,cached)
+                cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+            except Exception:
+                # Supporting audio evidence is optional; do not discard a usable
+                # pretrained-model result if the extra feature cannot be measured.
+                with log.open('a',encoding='utf-8') as stream:
+                    stream.write('Refinement unavailable; using baseline selector.\n')
+                    traceback.print_exc(file=stream)
+                if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
+            result=work/'fusion.cues.json'
+            save(result,dict(meta=dict(source=str(f),version=__version__),cues=cues)); save(work/'evidence.json',evidence)
             if a.verbose: print([(c['label'],c['ms']) for c in cues],flush=True)
             if not a.preview:
                 dest.parent.mkdir(parents=True,exist_ok=True)
