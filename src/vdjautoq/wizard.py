@@ -155,50 +155,93 @@ def configure():
     action=choose("What would you like to do?",["Prepare music","Preview cues only","Check dependencies","Check for updates","Update software","Exit"])
     if action>=2:
         return [["--doctor"],["--check-update"],["--update"],None][action-2]
-    while True:
-        value=path_prompt("Music folder","$HOME/Music/My Playlist",existing=True)
-        if value and Path(value).is_dir():
-            source=Path(value).resolve()
-            break
-        print("Enter an existing music folder.")
-    args=[str(source)]
-    profiles=["autoq","native","structure","hybrid"]
-    profile=profiles[choose("Which cue profile?",["AutoQ — fixed eight-pad layout","Native — Cue Fighter","Structure — All-In-One","Hybrid — combined candidates"])]
-    args+=["--profile",profile]
-    if profile!="autoq":
-        methods=["balanced","musical","chronological"]
-        args+=["--selection",methods[choose("Candidate selection",["Balanced — whole-song coverage","Musical — weighted evidence","Chronological — first candidates"])]]
-        args+=["--max-profile-cues",str(number("Maximum cues (1–16)",8,1,16))]
-    args+=["--threads",str(number("CPU threads (1–16)",4,1,16)),"--limit",str(number("Track limit (0 = all)",0,0))]
-    speed=choose("Analysis mode",["Accurate — experimental musical refinement","Fast — baseline selector"])
-    args+=["--fast" if speed else "--accurate"]
-    if action==1:
-        args+=["--preview"]
-    else:
-        processing=choose("File processing",["Separate output copies (recommended)","In-place with mandatory original backup"])
-        if processing:
-            args+=["--in-place","--backup"]
+    # Each step is replayable; answers survive back navigation. Conditional
+    # fields are recalculated from the current choices rather than stale flags.
+    answers={}
+    def fields():
+        result=['source','profile']
+        if answers.get('profile',0)!=0: result+=['selection','max_cues']
+        result+=['threads','limit','speed','device']
+        if action==0:
+            result+=['processing']
+            if answers.get('processing',0)==0: result+=['output']
+            result+=['overwrite']
+            if answers.get('overwrite',0):
+                if answers.get('processing',0)==0: result+=['force']
+                result+=['repair']
+        if action==1 or (answers.get('processing',0)==0 and not (answers.get('overwrite',0) and answers.get('force',0))):
+            result+=['batch']
+        return result+['mode','review']
+
+    menus={
+        'profile':("Which cue profile?",["AutoQ — fixed eight-pad layout","Native — Cue Fighter","Structure — All-In-One","Hybrid — combined candidates"]),
+        'selection':("Candidate selection",["Balanced — whole-song coverage","Musical — weighted evidence","Chronological — first candidates"]),
+        'speed':("Analysis mode",["Accurate — experimental musical refinement","Fast — baseline selector"]),
+        'device':("Beat This device",["CPU (recommended)","Auto","CUDA / ROCm"]),
+        'processing':("File processing",["Separate output copies (recommended)","In-place with mandatory original backup"]),
+        'overwrite':("Replace existing embedded cues?",["No","Yes"]),
+        'force':("Replace previously exported files?",["No","Yes"]),
+        'repair':("Remove incompatible Serato marker tags on staged copies?",["No","Yes — existing Serato marker data will be lost from the result"]),
+        'mode':("Terminal output",["Normal","Verbose","Quiet"]),
+    }
+    numbers={'threads':('CPU threads (1–16)',4,1,16),'limit':('Track limit (0 = all)',0,0,None),
+             'max_cues':('Maximum cues (1–16)',8,1,16),'batch':('Engine batch size (1–16)',1,1,16)}
+    def make_args():
+        a=answers
+        args=[a['source'],'--profile',["autoq","native","structure","hybrid"][a['profile']]]
+        if a['profile']:
+            args+=['--selection',["balanced","musical","chronological"][a['selection']],'--max-profile-cues',str(a['max_cues'])]
+        args+=['--threads',str(a['threads']),'--limit',str(a['limit']),
+               '--fast' if a['speed'] else '--accurate','--device',['cpu','auto','cuda'][a['device']]]
+        if action==1: args+=['--preview']
         else:
-            destination=path_prompt("Output folder","$HOME/Music/My Playlist - AutoCued")
-            if destination: args+=["--output",destination]
-            else: print("Using automatic separate output folder.")
-        if choose("Replace existing embedded cues?",["No","Yes"])==1:
-            args+=["--overwrite-cues"]
-            if not processing and choose("Replace previously exported files?",["No","Yes"])==1:
-                args+=["--force"]
-            if choose("Remove incompatible Serato marker tags on staged copies?",["No","Yes — existing Serato marker data will be lost from the result"])==1:
-                args+=["--repair-tags"]
-    mode=choose("Terminal output",["Normal","Verbose","Quiet"])
-    if mode: args+=["--verbose" if mode==1 else "--quiet"]
-    command=shlex.join(["autoq",*args])
-    if modern_ui.enabled():
-        settings=[("Music folder",source),("Profile",profile),("Action","Preview" if action==1 else "Prepare music")]
-        settings.extend((args[i].removeprefix("--"),args[i+1]) for i in range(1,len(args)-1) if args[i] in ("--output","--threads","--limit","--selection","--max-profile-cues"))
-        settings.append(("File processing","In-place with mandatory backup" if "--in-place" in args else "Preview" if "--preview" in args else "Separate copies"))
-        settings.append(("Analysis mode","Fast" if "--fast" in args else "Accurate"))
-        settings.append(("Output detail",["Normal","Verbose","Quiet"][mode]))
-        modern_ui.review_configuration(settings,command)
-        choice=choose("Proceed?",["Cancel","Run","Restart configuration"])
-        return args if choice==1 else ["__back__"] if choice==2 else None
-    print("\n"+command)
-    return args if choose("Proceed?",["No","Yes"])==1 else None
+            if a['processing']: args+=['--in-place','--backup']
+            elif a.get('output'): args+=['--output',a['output']]
+            if a['overwrite']:
+                args+=['--overwrite-cues']
+                if not a['processing'] and a.get('force'): args+=['--force']
+                if a.get('repair'): args+=['--repair-tags']
+        if 'batch' in fields(): args+=['--batch-size',str(a['batch'])]
+        if a['mode']: args+=['--verbose' if a['mode']==1 else '--quiet']
+        return args
+    index=0
+    while True:
+        active=fields(); key=active[index]
+        if key=='review':
+            args=make_args()
+            command=shlex.join(['autoq',*args])
+            if modern_ui.enabled(): modern_ui.review_configuration([('Music folder',args[0]),('Command options',shlex.join(args[1:]))],command)
+            else: print("\n"+command)
+            choice=choose('Proceed?',['Cancel','Run','Back one field','Restart configuration'])
+            if choice==0: return None
+            if choice==1: return args
+            if choice==3: return ['__back__']
+            index-=1; continue
+        if key in menus:
+            prompt,options=menus[key]
+            value=choose(prompt,options+['← Back'],answers.get(key,0))
+            if value==len(options):
+                if index==0: return ['__back__']
+                index-=1; continue
+        elif key in numbers:
+            prompt,default,low,high=numbers[key]
+            while True:
+                raw=input(f"{prompt} [{answers.get(key,default)}] (b = back): ").strip()
+                if raw.lower()=='b': value=None; break
+                if not raw: value=answers.get(key,default); break
+                if raw.isdigit() and int(raw)>=low and (high is None or int(raw)<=high): value=int(raw); break
+                print('Invalid number.')
+            if value is None: index=max(0,index-1); continue
+        else:
+            # A separate action avoids treating a legitimate directory named b as Back.
+            if choose('Music folder' if key=='source' else 'Output folder',['Enter folder','← Back'])==1:
+                if index==0: return ['__back__']
+                index-=1; continue
+            value=path_prompt('Music folder' if key=='source' else 'Output folder',
+                              '$HOME/Music/My Playlist' if key=='source' else '$HOME/Music/My Playlist - AutoCued',
+                              default=answers.get(key),existing=key=='source')
+            if key=='source':
+                if not value or not Path(value).is_dir(): print('Enter an existing music folder.'); continue
+                value=str(Path(value).resolve())
+        answers[key]=value
+        index=fields().index(key)+1
