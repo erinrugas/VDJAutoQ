@@ -35,3 +35,19 @@ class DiscoveryTests(unittest.TestCase):
         result,why=discover([],{},list(range(0,82,2)),[],[],[],base,{})
         self.assertEqual(result,base)
         self.assertIn('invalid audio',why['_discovery']['decision'])
+
+    def test_short_existing_break_is_reconsidered_as_cycle(self):
+        grid,f,r,b=fixtures()
+        base=[cue(1,0),cue(3,8),cue(4,16),cue(6,18),cue(8,56)]
+        result,why=discover([],{},grid,f,r,b,base,{})
+        slots={c['index']+1:c['ms'] for c in result}
+        self.assertEqual(slots[3],16000)
+        self.assertEqual(slots[4],48000)
+        self.assertEqual(slots[6],64000)
+
+    def test_supported_existing_cycle_is_retained(self):
+        grid,f,r,b=fixtures()
+        base=[cue(1,0),cue(3,8),cue(4,24),cue(6,32),cue(8,56)]
+        result,_=discover([],{},grid,f,r,b,base,{})
+        slots={c['index']+1:c['ms'] for c in result}
+        self.assertEqual([slots[k] for k in (3,4,6)],[16000,48000,64000])
