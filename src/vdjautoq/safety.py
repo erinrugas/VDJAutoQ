@@ -39,6 +39,10 @@ def publish(tmp,dest,source,sha,digest,*,in_place=False,force=False,backup=False
             # Keep any backup for inspection; never replace the original on error.
             raise
     with tmp.open('rb') as stream: os.fsync(stream.fileno())
+    if source.is_symlink() or dest.is_symlink() or digest(source)!=sha:
+        raise ValueError('Source or destination changed before publication')
+    if in_place and source.stat().st_nlink!=1:
+        raise ValueError('Source became hardlinked before publication')
     if in_place or force:
         os.replace(tmp,dest)
     else:
