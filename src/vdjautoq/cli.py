@@ -12,6 +12,7 @@ from .profiles import PROFILES, profile_cues
 from . import modern_ui, safety
 from .musical import classify
 from .transitions import measure_bands, improve
+from .arrangement import measure_arrangement, adapt
 from .engine_batch import distinct_stem_batches
 
 HOME=Path.home()
@@ -315,6 +316,13 @@ def run_main(argv=None):
                             if digest(f)!=sha: raise ValueError('Source changed during band analysis')
                             save(bandsfile,bands)
                         cues,evidence=improve(data['candidates'],structure,grid,bands['values'],cues,evidence)
+                        arrangementfile=work/'arrangement-v1.json'
+                        arrangement=load(arrangementfile) if arrangementfile.exists() else {}
+                        if arrangement.get('grid')!=grid or len(arrangement.get('values',[]))!=len(grid)-1:
+                            arrangement=dict(grid=grid,values=measure_arrangement(f,grid))
+                            if digest(f)!=sha: raise ValueError('Source changed during arrangement analysis')
+                            save(arrangementfile,arrangement)
+                        cues,evidence=adapt(data['candidates'],structure,grid,arrangement['values'],cues,evidence)
                     except StopIteration:
                         pass
                     except Exception:
