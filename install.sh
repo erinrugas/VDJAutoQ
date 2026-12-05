@@ -22,7 +22,7 @@ if [[ ! -x "$structure/bin/all-in-one-infer" ]]; then
   uv pip install --python "$structure/bin/python" torch --index-url https://download.pytorch.org/whl/cpu
   uv pip install --python "$structure/bin/python" 'all-in-one-infer @ git+https://github.com/openmirlab/all-in-one-infer.git'
 fi
-uv pip install --python "$beat/bin/python" .
+uv pip install --python "$beat/bin/python" ".[ui]"
 mkdir -p "$HOME/.local/bin"
 if [[ -e "$HOME/.local/bin/autoq" || -L "$HOME/.local/bin/autoq" ]]; then
   [[ $(readlink "$HOME/.local/bin/autoq" || true) == "$beat/bin/autoq" ]] || { echo 'Existing autoq command not overwritten'; exit 1; }
