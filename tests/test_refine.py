@@ -1,6 +1,7 @@
 import unittest
 from vdjautoq.cli import select
 from vdjautoq.refine import refine
+from vdjautoq.musical import classify
 
 
 def raw(*events):
@@ -52,6 +53,24 @@ class RefineTests(unittest.TestCase):
         self.assertEqual(slots[4],40000)
         self.assertEqual(slots[6],56000)
         self.assertNotIn(2,slots)
+        final, report = classify(model,sections,grid,80,bass,after,why)
+        self.assertEqual(final,after)
+        self.assertIn('Retained baseline',report['_musical']['decision'])
+        self.assertEqual({c['index']+1:c['ms'] for c in final}[6],56000)
+
+    def test_qualified_first_drop_preserves_established_dependents(self):
+        grid = list(range(0,80,2))
+        model = raw((0,'INTRO'),(8,'BUILD'),(16,'DROP'),(40,'BREAK'),(48,'BUILD'),(56,'DROP'))
+        sections = structure((0,'intro'),(16,'chorus'),(40,'bridge'),(56,'chorus'),(72,'outro'))
+        bass = [.1]*8 + [.8]*12 + [.7]*8 + [1.0]*11
+        before,evidence = select(model,sections,grid,80)
+        after,why = refine(model,sections,grid,80,bass,before,evidence)
+        final,report = classify(model,sections,grid,80,bass,after,why)
+        self.assertEqual(final,after)
+        slots={c['index']+1:c['ms'] for c in final}
+        self.assertEqual([slots[k] for k in (2,3,4,5,6)],[8000,16000,40000,48000,56000])
+        self.assertTrue(next(r for r in report['_musical']['candidates'] if r['seconds']==16)['drop'])
+        self.assertFalse(next(r for r in report['_musical']['candidates'] if r['seconds']==40)['breakdown'])
 
     def test_missing_or_silent_measurements_keep_baseline(self):
         grid = list(range(0,80,2))

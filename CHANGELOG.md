@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased (alpha.7)
+## 0.9.0-alpha.7
+
+- Add experimental whole-song transition classification, meter estimates, relative phrase support and bass-pattern repetition evidence.
+- Add staged in-place replacement, mandatory backups, explicit overwrite and lossless envelope repair options, marker payload presence and decoded audio checks. Reject unrecoverable tags rather than deleting marker data.
+- Add baseline fast mode, CPU/auto selection, engine timings, ETA and distro prerequisite guidance.
+- Verify staged embedded cue slots, milliseconds, labels and colors via Cue Fighter readback; protect original hashes, backups and cache identity.
+- Add opt-in multi-track CUE-DETR and All-In-One CLI processing, Beat This CPU/auto/CUDA selection, and individual fallback.
+- Add live Rich per-track progress, reversible wizard steps, dependency bootstrap, installer check-only/custom-path options and explicit privileged consent.
+- Add regression coverage for musical-cycle preservation, cue readback, batch collisions, backup safety, wizard navigation and distro detection. Real music, hardware acceleration, speedups and live distro installs remain unvalidated.
 
 - Recolor the existing ASCII banner and terminal menus with the white, black and red brand palette.
 - Add optional Prompt Toolkit menus, inline path placeholders, directory completion and Rich configuration and batch summaries.

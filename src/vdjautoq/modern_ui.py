@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from .theme import RED, WHITE, PROMPT_STYLE
 
-UI_PACKAGES = ("prompt-toolkit>=3.0.48,<4", "rich>=13.9,<15")
+UI_PACKAGES = ("prompt-toolkit>=3.0.48,<4", "rich>=13.9,<15", "mutagen>=1.47,<2")
 
 
 def available():
@@ -162,3 +162,22 @@ def summary(ok, skipped, failed, elapsed, destination, preview):
                          ("Elapsed", f"{elapsed:.1f}s"), ("Analysis" if preview else "Output", destination)):
         table.add_row(Text(label, style="bold"), Text(str(value)))
     Console().print(Panel(table, title="Batch complete", border_style=RED))
+
+def batch_progress(total):
+    """A context manager; live terminal rendering only when explicitly enabled."""
+    from rich.progress import Progress, TextColumn, BarColumn, MofNCompleteColumn, TimeElapsedColumn, TimeRemainingColumn
+    from rich.text import Text
+    class Batch:
+        def __enter__(self):
+            self.progress=Progress(TextColumn("{task.description}"),BarColumn(complete_style=RED,finished_style=RED),MofNCompleteColumn(),TimeElapsedColumn(),TimeRemainingColumn())
+            self.progress.start()
+            self.task=self.progress.add_task("Preparing",total=total)
+            return self
+        def stage(self, name):
+            from rich.markup import escape
+            self.progress.update(self.task,description=escape(str(name)))
+        def completed(self, count):
+            self.progress.update(self.task,completed=count)
+        def __exit__(self,*exc):
+            self.progress.stop()
+    return Batch()

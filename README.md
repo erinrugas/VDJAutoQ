@@ -2,7 +2,7 @@
 
 **Spend less time setting hot cues and more time mixing.**
 
-VDJAutoQ is a local, AI-assisted hot cue generator for VirtualDJ. It analyzes MP3 files and saves new copies with embedded hot cues, keeping your original music untouched.
+VDJAutoQ is a local, AI-assisted hot cue generator for VirtualDJ. It analyzes MP3 files and saves new copies with embedded hot cues by default. Experimental in-place processing requires explicit selection and retains original backups.
 
 A personal hobby project, currently in alpha. No subscription, manual model training or background service required. Not affiliated with VirtualDJ.
 
@@ -18,7 +18,7 @@ A personal hobby project, currently in alpha. No subscription, manual model trai
 - Up to eight named, color-coded hot cues per track.
 - Batch processing with no software-imposed song limit.
 - Original filenames, relative folder structure and decoded audio quality preserved.
-- Separate output folder; existing output files are never overwritten.
+- Separate output folder by default; existing exports and embedded Serato markers are protected unless explicitly authorized.
 - Cached analysis, resumable processing and configurable CPU threads.
 - Simple terminal output, with verbose and quiet modes.
 - Built-in update checker and updater.
@@ -70,7 +70,7 @@ If the command is not found, add the local binary directory to your PATH:
 
 ## Interactive mode
 
-The optional enhanced terminal UI uses Prompt Toolkit and Rich with the white, black and red VDJAutoQ theme, inline directory examples, Tab completion and a configuration review. Fresh installations include these libraries. When upgrading from alpha.6 (whose updater does not install dependencies), enable the enhanced UI once with `autoq --install-ui`. This installs only lightweight UI libraries in the existing virtual environment. Without them, the existing terminal wizard remains usable. The enhanced confirmation menu offers Run, Cancel or Restart configuration; individual-step back navigation is not yet implemented.
+The optional enhanced terminal UI uses Prompt Toolkit and Rich with the white, black and red VDJAutoQ theme, inline directory examples, Tab completion and a configuration review. Fresh installations include these libraries. When upgrading from alpha.6 (whose updater does not install dependencies), accept the first-launch installation prompt or run `autoq --install-ui`. This installs lightweight UI and metadata libraries in the existing virtual environment. Without them, the existing terminal wizard remains usable. The wizard supports Back on selection menus, b on numeric prompts, and a folder-entry Back action. Previously entered answers are retained; the confirmation menu also allows a full restart.
 
 Run `autoq` without arguments in a terminal, or `autoq --interactive`, for a Laravel-inspired arrow-key menu. Use ↑/↓ and Enter to select, or Ctrl+C to cancel. Basic terminals and `NO_COLOR` use numbered prompts instead. Directory prompts show example paths and accept `~`, `$HOME`, `$VAR` and `${VAR}` for defined environment variables. Spaces are allowed: type `$HOME/Music/My Playlist` without quotes. Matching outer quotes are also accepted for pasted paths. Undefined variables prompt you to try again. No shell commands are executed. Leave the output blank for the automatic separate folder. Direct shell commands still require quoting paths containing spaces. Choose music preparation, preview, dependency checks or updates. The preparation wizard asks for the folder, profile, selection method, cue count, threads, track limit, output folder and logging mode, then shows the equivalent command and asks before running. Direct flags remain available for scripting.
 
@@ -135,7 +135,7 @@ autoq --help
 | `-v`, `--verbose` | Off | Show detailed engine logs, cue timestamps and export paths. |
 | `-q`, `--quiet` | Off | Hide per-track progress; show the final summary and errors. |
 
-Source and output directories must not overlap. Press Ctrl+C to stop; rerun the same command to skip completed exports. To regenerate existing outputs with a new version, choose a fresh output folder.
+Source and output directories must not overlap unless in-place mode is explicitly selected. The cache must be outside music and output folders. Press Ctrl+C to stop; rerun the same command to skip completed exports. To regenerate existing outputs with a new version, choose a fresh output folder.
 
 ### Cue profiles
 
@@ -225,7 +225,7 @@ Not every track has all eight sections. Empty pads are intentional when the sele
 
 VDJAutoQ does not re-encode MP3s. A 320 kbps source is not converted to a lower bitrate (and a lower-bitrate source is not upscaled).
 
-The writer changes Serato cue entries on a temporary copy. FFmpeg compares decoded audio hashes before and after writing. If they differ, the export is rejected. Original music and VirtualDJ database XML are not modified.
+The writer changes Serato cue entries on a temporary copy. FFmpeg compares decoded audio hashes before and after writing. If they differ, the export is rejected. Default copy mode leaves original music untouched. In-place mode replaces the original only after checks and a verified backup. VirtualDJ database XML is never modified.
 
 Other metadata preservation depends on the upstream writer, and competing cue tags may remain. Export requires a filesystem that supports hard links for atomic, no-overwrite publication. Allow roughly the original library size in additional disk space, plus analysis caches and models.
 
@@ -293,3 +293,37 @@ Development uses feature/fix branches and pull requests into protected `main`. T
 VDJAutoQ wrapper code is provided under the [MIT license](LICENSE). Third-party tools and model weights have separate terms and are not bundled in this repository. Read [THIRD_PARTY.md](THIRD_PARTY.md) before using or redistributing them.
 
 **Current limitations:** MP3 only; Linux-focused; cue classification remains experimental. No claim of guaranteed cue accuracy or full cross-platform compatibility.
+
+
+## Alpha.7 experimental options
+
+| Option | Behavior |
+| --- | --- |
+| `--in-place` | Stage and verify a replacement, retaining a mandatory adjacent `.mp3.autoq.bak` backup. Close DJ software first. Existing backups block reprocessing. |
+| `--backup` | Explicit acknowledgement of mandatory in-place backup; not needed for copies. |
+| `--overwrite-cues` | Permit replacing existing Serato marker data. Otherwise tagged tracks are skipped. |
+| `--force` | Replace existing separate exports; requires overwrite permission. Does not bypass in-place backup protection. |
+| `--repair-tags` | Normalize recoverable Markers2 base64 padding or terminator on a staged copy; requires overwrite permission. Unrecoverable tags are rejected, not discarded. |
+| `--fast` | Baseline cue selection without additional bass refinement; still runs required pretrained engines. |
+| `--accurate` | Default experimental musical refinement, including relative phrase and bass repetition evidence. |
+| `--device cpu / auto / cuda` | Beat This device. CPU is default; auto detects CUDA/ROCm availability. External engines use independent device settings. |
+| `--batch-size N` | Optional multi-track CUE-DETR and All-In-One CLI batches (1–16, default 1). Preview/new copies only; individual fallback. |
+| `--install-ui` | Install lightweight UI and metadata dependencies in the existing venv. Required once after upgrading from alpha.6 if missing. |
+
+Try separate copies first. In-place example (only use on expendable test files initially):
+
+```bash
+autoq "$HOME/Music/Test Copies" --in-place --backup
+```
+
+Backups are not automatically deleted. To restore, close your DJ software and copy the verified backup over the corresponding MP3 after retaining any newer version you want. VirtualDJ may retain previously imported cues in its own database; AutoQ does not change that database.
+
+Before publication, the wrapper checks the Markers2 payload, uses Cue Fighter readback to compare slot numbers, exact milliseconds, labels and requested colors, and verifies identical decoded audio. This does not prove VirtualDJ import or preservation of every non-cue tag. Relative phrase and repetition evidence are heuristic, not a new trained model. Batched CLI inference amortizes startup when upstream supports it; no daemon is used. Actual GPU inference, cold/cached speedups and cross-distro live installation are not yet validated. Test copies first. Existing database-only cues are not visible to the wrapper.
+
+### Installer options
+
+Run `bash install.sh --help` for the complete list. `--check-only` checks prerequisites without installation or model-license acceptance. `--install-system-deps` offers a distribution-specific package command and requires confirmation; `--skip-system-deps` leaves privileged changes disabled (default). `--install-dir PATH` selects custom engine locations and prints environment exports required for later runs. `--verbose` enables shell tracing. Fedora/openSUSE FFmpeg availability depends on configured repositories. Arch/CachyOS, Debian-family, Fedora-family and openSUSE detection is covered by offline fixtures; full live installation on each family is not verified.
+
+### Performance and validation
+
+For a cold versus cached comparison, run the same preview command twice with a fresh dedicated cache and the same profile, device and batch size. Compare elapsed times and per-engine logs. Batch prefetch logs are stored in the cache root; the live Rich progress bar covers the subsequent per-track processing, not precise progress inside external inference. A different device may reuse existing predictions; use a fresh cache to compare device-specific inference.
