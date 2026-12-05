@@ -25,6 +25,36 @@ autoq "$HOME/Music/2026 - Downloaded" --output "$HOME/Music/2026 - AutoCued" --l
 
 Default output is a sibling folder with ` - AutoCued` appended. Default limit is unlimited; default thread configuration is four (not an OS-enforced CPU cap). Use `--preview` to generate JSON evidence only. Source and output must be non-overlapping directories. Processes MP3 files recursively, preserving relative filenames. Existing outputs are skipped; the limit counts selected inputs, including skipped files. Use a new output directory for a clean rerun. Ctrl+C stops processing; rerunning skips completed exports. `--help` lists dependency and cache path overrides. The cache defaults to `~/AutoCue-V9-Cache`; previous compatible v6 caches may be reused. Remove or change the cache path when testing different model versions.
 
+### Command-line parameters
+
+| Parameter | Description |
+| --- | --- |
+| `source` | Music folder; recursively scans MP3 files. Required for analysis. |
+| `--output PATH` | Separate export directory; defaults to a sibling named after the source with ` - AutoCued` appended. |
+| `--limit N` | Select the first N sorted inputs, including already exported files. Zero (default) means unlimited. |
+| `--threads N` | Configure 1–16 CPU threads; default 4. Not a hard OS resource limit. |
+| `--preview` | Save analysis and cue evidence in the cache without exporting MP3s. |
+| `-v`, `--verbose` | Show detailed engine output, cue timestamps and export paths. |
+| `-q`, `--quiet` | Suppress per-track progress; keep summary and errors. Cannot combine with verbose. |
+| `--cache-dir PATH` | Override analysis cache and diagnostic log location; default `~/AutoCue-V9-Cache`, or `AUTOQ_CACHE_DIR`. |
+| `--cue-fighter-dir PATH` | Override Cue Fighter checkout; default `~/cue-fighter`, or `AUTOQ_CUE_FIGHTER_DIR`. |
+| `--structure-cli PATH` | Override All-In-One executable; default `~/AutoCue-Structure/.venv/bin/all-in-one-infer`, or `AUTOQ_STRUCTURE_CLI`. |
+| `--doctor` | Check local dependencies without processing songs. |
+| `--version` | Display installed version. |
+| `-h`, `--help` | Show CLI usage and options. |
+| `--check-update` | Check published releases without installing. |
+| `--update` | Install a newer published wrapper wheel; does not update AI engines. |
+| `--pre` | Include pre-releases with update/check-update. Existing pre-release installations already include these. |
+
+Default output reports the track number, name, cue count, elapsed time and verified audio status. In default and quiet modes, child engine logs and Python inference output are captured in `<cache-dir>/<audio-sha256>/engine.log` (replaced on each analysis attempt); native library messages may still appear. In verbose mode engine output is shown directly rather than fully captured. Errors always remain visible. Output mode flags are intended for analysis, not updater or doctor commands.
+
+```sh
+autoq ~/Music/MyPlaylist --limit 5
+autoq ~/Music/MyPlaylist --limit 5 --verbose
+autoq ~/Music/MyPlaylist --quiet
+autoq ~/Music/MyPlaylist --preview --verbose
+```
+
 ## Pipeline
 
 CUE-DETR through Cue Fighter proposes positions (labels are heuristic), All-In-One supplies functional structure, and Beat This! supplies downbeats. The wrapper uses deterministic fusion rules, not a trained final classifier. It may leave slots empty or misclassify sections; do not assume agreement means accuracy. No model is trained by user corrections. The eight-pad target is Mix In (green), Build (yellow), Drop 1 (red), Breakdown (blue), Build 2 (orange), Drop 2 (red), Mix Out (purple), End (gray; last detected downbeat, not EOF).
