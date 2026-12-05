@@ -16,7 +16,7 @@ Implementation is consolidated in PR #9 and roadmap issue #4. Implementation and
 - [ ] Known/unseen real tracks: cue quality, VirtualDJ import, decoded audio and non-cue metadata preservation.
 - [ ] Real cold/cached timings, upstream batch behavior, GPU compatibility.
 - [ ] Full live installs on supported distro families, and alpha.6 upgrade test.
-- [ ] Recoverable malformed-tag normalization without loss of non-cue marker entries. Current repair option explicitly discards Serato marker frames on the staged copy; not lossless repair.
+- [x] Conservative reversible Markers2 envelope normalization; preserve decoded marker bytes, reject ambiguous corruption, require upstream readback. Real malformed-library fixtures remain unverified.
 - [ ] Final version bump, protected main merge, release publication and update verification.
 
 Do not interpret offline tests as real audio or hardware validation. Default to separate copies; do not recommend in-place operation until verified on expendable copies.
