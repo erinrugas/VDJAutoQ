@@ -102,10 +102,26 @@ def refine(raw, structure, grid, duration, bass, baseline, evidence):
     eligible = [i for i in sorted(candidates) if grid[start]+bar <= grid[i] < min(outro-.15,duration-4*bar) and i < end]
     strong = [i for i in eligible if full(i)]
     d1 = slots.get(3)
-    # Keep an already strong raw first drop. Replace a weak first drop only
-    # with a structure-supported, sustained alternative.
+    # Establish cycle boundaries independently of bass strength so a louder
+    # later chorus cannot become the first drop.
+    cycle_breaks = []
+    for t,label in boundaries:
+        i = align(t)
+        labels = ('BREAK','BREAKDOWN','CUT') if label == 'bridge' else ('BREAK','BREAKDOWN')
+        if i is not None and any(l in labels and abs(r-t) <= tol for r,l in raw_points):
+            cycle_breaks.append(i)
+    anchor = d1 if d1 is not None else (eligible[0] if eligible else None)
+    cycle_end = min(
+        [i for i in cycle_breaks if anchor is not None and i > anchor]
+        + ([slots[6]] if 6 in slots else [])
+        + ([slots[4]] if 4 in slots else [])
+        + [end]
+    )
+    # Keep an already strong raw first drop. A weak candidate may be
+    # refined within its cycle, never beyond the next known break/drop.
     if d1 is None or not full(d1):
-        alternative = next((i for i in strong if i in structural), None)
+        alternative = next((i for i in strong if i in structural
+                            and anchor is not None and anchor <= i < cycle_end), None)
         if alternative is not None:
             d1 = alternative
             setslot(3,d1,candidates[d1]+'; sustained bass entry')
