@@ -72,17 +72,27 @@ def select_option(question, options, default=0):
         event.app.exit(exception=KeyboardInterrupt())
 
     def render():
-        return [(("class:selected" if i == selected else "class:option"),
-                 ("› ● " if i == selected else "  ○ ") + item + "\n")
-                for i, item in enumerate(options)]
+        fragments=[]
+        for i,item in enumerate(options):
+            active=i==selected
+            fragments.extend([
+                (RED if active else WHITE, "› ● " if active else "  ○ "),
+                (WHITE, item),
+            ])
+            if i<len(options)-1: fragments.append(("", "\n"))
+        return FormattedText(fragments)
 
+    # No background fill, reverse video, or cursor-line highlighting.
+    # Keep the terminal's own background; the banner retains its black backing.
     root = HSplit([
-        Window(FormattedTextControl(FormattedText([(RED+" bold", "◆ "+question)])), height=1),
-        Window(FormattedTextControl(render), height=len(options)),
-        Window(FormattedTextControl("  ↑/↓ Select · Enter Confirm · Ctrl+C Cancel"), height=1),
-    ], style="class:menu")
+        Window(FormattedTextControl(FormattedText([(RED, "◆ "), (WHITE, question)])), height=1, dont_extend_height=True),
+        Window(height=1),
+        Window(FormattedTextControl(render, show_cursor=False), height=len(options), dont_extend_height=True, always_hide_cursor=True),
+        Window(height=1),
+        Window(FormattedTextControl("  ↑/↓ Select · Enter Confirm · Ctrl+C Cancel"), height=1, dont_extend_height=True),
+    ], dont_extend_height=True)
     app = Application(layout=Layout(root), key_bindings=keys, full_screen=False,
-                      erase_when_done=True, style=Style.from_dict(PROMPT_STYLE))
+                      erase_when_done=True, style=Style.from_dict({}), include_default_pygments_style=False)
     index = app.run()
     # Keep the transcript compact: only meaningful choices, no navigation receipts.
     if not options[index].startswith("← Back") and options[index] not in ("Enter folder", "Choose folder", "Enter CPU thread count", "Enter number"):
