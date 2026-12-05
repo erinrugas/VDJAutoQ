@@ -4,7 +4,7 @@ No training, no XML writes. Separate output copies are the default.
 """
 import argparse, hashlib, json, os, shutil, statistics, subprocess, tempfile, sys, importlib.util
 from pathlib import Path
-from contextlib import redirect_stdout, redirect_stderr
+from contextlib import redirect_stdout, redirect_stderr, nullcontext
 import time, traceback
 from . import __version__
 from .refine import normalized_grid, measure_bass, refine
@@ -239,120 +239,124 @@ def run_main(argv=None):
                         save(work/'structure.json',data)
             except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
                 if not a.quiet: print('Structure prefetch failed; retrying tracks individually.',flush=True)
-    for i,f in enumerate(files,1):
-        log=None; track_start=time.monotonic(); prefix=f'[{i}/{len(files)}]'
-        try:
-            dest=out/f.relative_to(src)
-            if not a.preview and not a.in_place and not a.force and (dest.exists() or dest.is_symlink()):
-                skip+=1
-                if not a.quiet: print(f'{prefix} Skipped: {f.name} (already exported)',flush=True)
-                continue
-            if a.in_place and (f.with_name(f.name+'.autoq.bak').exists() or f.with_name(f.name+'.autoq.bak').is_symlink()):
-                skip+=1
-                if not a.quiet: print(f'{prefix} Skipped: {f.name} (backup exists)',flush=True)
-                continue
-            if not a.preview and not a.overwrite_cues and safety.marker_frames(f):
-                skip+=1
-                if not a.quiet: print(f'{prefix} Skipped: {f.name} (existing Serato cues)',flush=True)
-                continue
-            if not dest.resolve().is_relative_to(out): raise ValueError('Unsafe destination path')
-            if not a.quiet: print(f'{prefix} Analyzing: {f.name}',flush=True)
-            sha=digest(f); key=hashlib.sha256(str(f).encode()).hexdigest()[:12]; work=cache/sha; work.mkdir(parents=True,exist_ok=True)
-            log=work/'engine.log'
-            log.write_text('',encoding='utf-8')
-            analysis=work/'analysis.json'; structurefile=work/'structure.json'; data=load(analysis) if analysis.exists() else {}
-            if data.get('sha256')!=sha or data.get('schema')!=1:
-                prior=old/key/'v6-analysis.json'; data=load(prior) if prior.exists() else {}
+    with (modern_ui.batch_progress(len(files)) if modern_ui.enabled() and not a.quiet and not a.verbose else nullcontext()) as progress:
+        for i,f in enumerate(files,1):
+            log=None; track_start=time.monotonic(); prefix=f'[{i}/{len(files)}]'
+            if progress: progress.stage(f.name)
+            try:
+                dest=out/f.relative_to(src)
+                if not a.preview and not a.in_place and not a.force and (dest.exists() or dest.is_symlink()):
+                    skip+=1
+                    if not a.quiet: print(f'{prefix} Skipped: {f.name} (already exported)',flush=True)
+                    continue
+                if a.in_place and (f.with_name(f.name+'.autoq.bak').exists() or f.with_name(f.name+'.autoq.bak').is_symlink()):
+                    skip+=1
+                    if not a.quiet: print(f'{prefix} Skipped: {f.name} (backup exists)',flush=True)
+                    continue
+                if not a.preview and not a.overwrite_cues and safety.marker_frames(f):
+                    skip+=1
+                    if not a.quiet: print(f'{prefix} Skipped: {f.name} (existing Serato cues)',flush=True)
+                    continue
+                if not dest.resolve().is_relative_to(out): raise ValueError('Unsafe destination path')
+                if not a.quiet and not progress: print(f'{prefix} Analyzing: {f.name}',flush=True)
+                sha=digest(f); key=hashlib.sha256(str(f).encode()).hexdigest()[:12]; work=cache/sha; work.mkdir(parents=True,exist_ok=True)
+                log=work/'engine.log'
+                log.write_text('',encoding='utf-8')
+                analysis=work/'analysis.json'; structurefile=work/'structure.json'; data=load(analysis) if analysis.exists() else {}
                 if data.get('sha256')!=sha or data.get('schema')!=1:
-                    pref=prefetched.pop(f,None)
-                    if pref is not None and pref[0]==sha:
-                        raw=pref[1]
-                    else:
-                        with tempfile.TemporaryDirectory(dir=work) as td:
-                            run_engine([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,log=log,verbose=a.verbose)
-                            raw=load(Path(td)/(f.stem+'.cues.json'))['cues']
-                    if a.verbose:
-                        if model is None: model=File2Beats(checkpoint_path='final0',device=beat_device,dbn=False)
-                        _,down=model(str(f))
-                    else:
-                        with log.open('a',encoding='utf-8') as stream, redirect_stdout(stream), redirect_stderr(stream):
+                    prior=old/key/'v6-analysis.json'; data=load(prior) if prior.exists() else {}
+                    if data.get('sha256')!=sha or data.get('schema')!=1:
+                        pref=prefetched.pop(f,None)
+                        if pref is not None and pref[0]==sha:
+                            raw=pref[1]
+                        else:
+                            with tempfile.TemporaryDirectory(dir=work) as td:
+                                run_engine([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,log=log,verbose=a.verbose)
+                                raw=load(Path(td)/(f.stem+'.cues.json'))['cues']
+                        if a.verbose:
                             if model is None: model=File2Beats(checkpoint_path='final0',device=beat_device,dbn=False)
                             _,down=model(str(f))
-                    data=dict(schema=1,sha256=sha,beat_device=beat_device,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
-                if digest(f)!=sha: raise ValueError('Source changed during analysis; cache not saved')
-                save(analysis,data)
-            if not structurefile.exists():
-                with tempfile.TemporaryDirectory(dir=work) as td:
-                    run_engine([str(aio),str(f),'--device','cpu','--out-dir',td],cwd=work,log=log,verbose=a.verbose)
-                    results=[]
-                    for j in Path(td).rglob('*.json'):
-                        d=load(j)
-                        if 'segments' in d and 'downbeats' in d: results.append(d)
-                    if len(results)!=1: raise ValueError('Expected exactly one structure JSON')
-                    if digest(f)!=sha: raise ValueError('Source changed during structure analysis; cache not saved')
-                    save(structurefile,results[0])
-            structure=load(structurefile)
-            if a.profile == 'autoq':
-                cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration'])
-                grid=normalized_grid(data['downbeats'],data['duration'])
-                try:
-                    if a.fast: raise StopIteration
-                    bassfile=work/'bass-v1.json'
-                    cached=load(bassfile) if bassfile.exists() else {}
-                    if cached.get('grid')!=grid or len(cached.get('values',[]))!=len(grid)-1:
-                        cached=dict(grid=grid,values=measure_bass(f,grid))
-                        if digest(f)!=sha: raise ValueError('Source changed during bass analysis; cache not saved')
-                        save(bassfile,cached)
-                    cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
-                    cues,evidence=classify(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
-                except StopIteration:
-                    pass
-                except Exception:
-                    # Supporting audio evidence is optional; do not discard a usable
-                    # pretrained-model result if the extra feature cannot be measured.
-                    with log.open('a',encoding='utf-8') as stream:
-                        stream.write('Refinement unavailable; using baseline selector.\n')
-                        traceback.print_exc(file=stream)
-                    if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
-                result=work/('fusion-fast.cues.json' if a.fast else 'fusion-alpha7.cues.json')
-                evidence_path=work/('evidence-fast.json' if a.fast else 'evidence-alpha7.json')
-            else:
-                cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues,a.selection)
-                result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
-                if evidence['truncated'] and not a.quiet:
-                    print(f"{prefix} Exporting {len(cues)} of {evidence['candidate_count']} candidates; full list: {evidence_path}",flush=True)
-            if digest(f)!=sha: raise ValueError('Source changed during analysis; result rejected')
-            save(result,dict(meta=dict(source=str(f),version=__version__,profile=a.profile),cues=cues)); save(evidence_path,evidence)
-            if a.verbose: print([(c['label'],c['ms']) for c in cues],flush=True)
-            if not a.preview:
-                if not cues: raise ValueError('No cues to export')
-                dest.parent.mkdir(parents=True,exist_ok=True)
-                with tempfile.TemporaryDirectory(dir=dest.parent) as td:
-                    tmp=Path(td)/f.name; shutil.copy2(f,tmp)
-                    if a.repair_tags and safety.marker_frames(tmp):
-                        safety.repair_markers(tmp)
-                    run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
-                    safety.verify_markers(tmp,cues)
-                    safety.verify_cues(writer,tmp,cues)
-                    if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
-                    if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
-                    safety.publish(tmp,dest,f,sha,digest,in_place=a.in_place,force=a.force,backup=a.backup)
-                if a.verbose: print('Verified identical decoded audio:',dest,flush=True)
-            ok+=1
-            if not a.quiet: print(f'{prefix} Done: {len(cues)} cues | '+('Preview only' if a.preview else 'Audio verified')+f' | {time.monotonic()-track_start:.1f}s',flush=True)
-            if not a.quiet and i<len(files):
-                print(f'  Estimated remaining: {(time.monotonic()-started)/i*(len(files)-i):.0f}s (varies with cache hits)',flush=True)
-        except KeyboardInterrupt:
-            print(f'\nCancelled: {ok} successful, {skip} skipped, {fail} failed; {len(files)-i+1} not completed. Resume using the same command.',file=sys.stderr,flush=True)
-            return 130
-        except Exception as e:
-            fail+=1
-            failures.append(dict(file=str(f),error=str(e),log=str(log) if log else None))
-            if log is not None:
-                try:
-                    with log.open('a',encoding='utf-8') as stream: traceback.print_exc(file=stream)
-                except OSError: pass
-            print(f'{prefix} FAILED: {f.name}: {e if a.verbose else modern_ui.concise_error(e)}'+(f' | Log: {log}' if log else ''),file=sys.stderr,flush=True)
+                        else:
+                            with log.open('a',encoding='utf-8') as stream, redirect_stdout(stream), redirect_stderr(stream):
+                                if model is None: model=File2Beats(checkpoint_path='final0',device=beat_device,dbn=False)
+                                _,down=model(str(f))
+                        data=dict(schema=1,sha256=sha,beat_device=beat_device,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
+                    if digest(f)!=sha: raise ValueError('Source changed during analysis; cache not saved')
+                    save(analysis,data)
+                if not structurefile.exists():
+                    with tempfile.TemporaryDirectory(dir=work) as td:
+                        run_engine([str(aio),str(f),'--device','cpu','--out-dir',td],cwd=work,log=log,verbose=a.verbose)
+                        results=[]
+                        for j in Path(td).rglob('*.json'):
+                            d=load(j)
+                            if 'segments' in d and 'downbeats' in d: results.append(d)
+                        if len(results)!=1: raise ValueError('Expected exactly one structure JSON')
+                        if digest(f)!=sha: raise ValueError('Source changed during structure analysis; cache not saved')
+                        save(structurefile,results[0])
+                structure=load(structurefile)
+                if a.profile == 'autoq':
+                    cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration'])
+                    grid=normalized_grid(data['downbeats'],data['duration'])
+                    try:
+                        if a.fast: raise StopIteration
+                        bassfile=work/'bass-v1.json'
+                        cached=load(bassfile) if bassfile.exists() else {}
+                        if cached.get('grid')!=grid or len(cached.get('values',[]))!=len(grid)-1:
+                            cached=dict(grid=grid,values=measure_bass(f,grid))
+                            if digest(f)!=sha: raise ValueError('Source changed during bass analysis; cache not saved')
+                            save(bassfile,cached)
+                        cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+                        cues,evidence=classify(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+                    except StopIteration:
+                        pass
+                    except Exception:
+                        # Supporting audio evidence is optional; do not discard a usable
+                        # pretrained-model result if the extra feature cannot be measured.
+                        with log.open('a',encoding='utf-8') as stream:
+                            stream.write('Refinement unavailable; using baseline selector.\n')
+                            traceback.print_exc(file=stream)
+                        if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
+                    result=work/('fusion-fast.cues.json' if a.fast else 'fusion-alpha7.cues.json')
+                    evidence_path=work/('evidence-fast.json' if a.fast else 'evidence-alpha7.json')
+                else:
+                    cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues,a.selection)
+                    result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
+                    if evidence['truncated'] and not a.quiet:
+                        print(f"{prefix} Exporting {len(cues)} of {evidence['candidate_count']} candidates; full list: {evidence_path}",flush=True)
+                if digest(f)!=sha: raise ValueError('Source changed during analysis; result rejected')
+                save(result,dict(meta=dict(source=str(f),version=__version__,profile=a.profile),cues=cues)); save(evidence_path,evidence)
+                if a.verbose: print([(c['label'],c['ms']) for c in cues],flush=True)
+                if not a.preview:
+                    if not cues: raise ValueError('No cues to export')
+                    dest.parent.mkdir(parents=True,exist_ok=True)
+                    with tempfile.TemporaryDirectory(dir=dest.parent) as td:
+                        tmp=Path(td)/f.name; shutil.copy2(f,tmp)
+                        if a.repair_tags and safety.marker_frames(tmp):
+                            safety.repair_markers(tmp)
+                        run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
+                        safety.verify_markers(tmp,cues)
+                        safety.verify_cues(writer,tmp,cues)
+                        if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
+                        if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
+                        safety.publish(tmp,dest,f,sha,digest,in_place=a.in_place,force=a.force,backup=a.backup)
+                    if a.verbose: print('Verified identical decoded audio:',dest,flush=True)
+                ok+=1
+                if not a.quiet: print(f'{prefix} Done: {len(cues)} cues | '+('Preview only' if a.preview else 'Audio verified')+f' | {time.monotonic()-track_start:.1f}s',flush=True)
+                if not a.quiet and not progress and i<len(files):
+                    print(f'  Estimated remaining: {(time.monotonic()-started)/i*(len(files)-i):.0f}s (varies with cache hits)',flush=True)
+            except KeyboardInterrupt:
+                print(f'\nCancelled: {ok} successful, {skip} skipped, {fail} failed; {len(files)-i+1} not completed. Resume using the same command.',file=sys.stderr,flush=True)
+                return 130
+            except Exception as e:
+                fail+=1
+                failures.append(dict(file=str(f),error=str(e),log=str(log) if log else None))
+                if log is not None:
+                    try:
+                        with log.open('a',encoding='utf-8') as stream: traceback.print_exc(file=stream)
+                    except OSError: pass
+                print(f'{prefix} FAILED: {f.name}: {e if a.verbose else modern_ui.concise_error(e)}'+(f' | Log: {log}' if log else ''),file=sys.stderr,flush=True)
+            finally:
+                if progress: progress.completed(ok+skip+fail)
     if failures:
         write_failure_report(cache,failures)
     if modern_ui.enabled() and not a.quiet and not a.verbose:
