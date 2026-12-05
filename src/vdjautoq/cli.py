@@ -131,7 +131,7 @@ def run_main(argv=None):
     speed=p.add_mutually_exclusive_group()
     speed.add_argument('--fast',action='store_true',help='Use baseline selection without extra bass refinement')
     speed.add_argument('--accurate',action='store_true',help='Use experimental whole-song musical classification (default)')
-    p.add_argument('--device',choices=('auto','cpu'),default='cpu',help='CPU backend; auto currently falls back to CPU')
+    p.add_argument('--device',choices=('auto','cpu','cuda'),default='cpu',help='Beat This device; external engines remain CPU-managed')
     a=p.parse_args(argv)
     if a.install_ui:
         if a.source is not None or a.update or a.check_update or a.doctor or a.interactive:
@@ -161,13 +161,15 @@ def run_main(argv=None):
     if a.backup and not a.in_place: p.error('--backup requires --in-place')
     if (a.force or a.repair_tags) and not a.overwrite_cues: p.error('--force and --repair-tags require --overwrite-cues')
     if not a.preview and importlib.util.find_spec('mutagen') is None:
+        print('Metadata verification requires a lightweight dependency (mutagen).',file=sys.stderr)
+        if not sys.stdin.isatty() or input('Install UI and metadata dependencies now? [y/N] ').strip().lower() not in ('y','yes'):
+            p.error('Run autoq --install-ui first')
         try:
             modern_ui.install_ui()
         except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             p.error(f'Metadata dependencies unavailable: {exc}; run autoq --install-ui')
         importlib.invalidate_caches()
         if importlib.util.find_spec('mutagen') is None: p.error('Metadata dependency not found after installation')
-    if a.device=='auto' and not a.quiet: print('Device auto: using supported CPU backend',flush=True)
     if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile+' - '+a.selection if a.profile!='autoq' else ''))
     if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
     src=a.source.expanduser().resolve(); out=src if a.in_place else a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
@@ -178,6 +180,9 @@ def run_main(argv=None):
     os.environ.update(OMP_NUM_THREADS=str(a.threads),MKL_NUM_THREADS=str(a.threads),OPENBLAS_NUM_THREADS=str(a.threads))
     import torch, soundfile as sf
     from beat_this.inference import File2Beats
+    beat_device='cuda' if a.device in ('auto','cuda') and torch.cuda.is_available() else 'cpu'
+    if a.device=='cuda' and beat_device!='cuda': p.error('CUDA/ROCm is not available in the installed PyTorch environment; use --device cpu or auto')
+    if not a.quiet: print(f'Beat This device: {beat_device}; external engine device selection is independent',flush=True)
     torch.set_num_threads(a.threads); torch.set_num_interop_threads(1); model=None
     files=sorted(f for f in src.rglob('*') if f.is_file() and not f.is_symlink() and not f.name.startswith('._') and f.suffix.lower()=='.mp3' and f.resolve().is_relative_to(src)); files=files[:a.limit] if a.limit else files
     started=time.monotonic(); ok=skip=fail=0; failures=[]
@@ -212,13 +217,13 @@ def run_main(argv=None):
                         run_engine([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,log=log,verbose=a.verbose)
                         raw=load(Path(td)/(f.stem+'.cues.json'))['cues']
                     if a.verbose:
-                        if model is None: model=File2Beats(checkpoint_path='final0',device='cpu',dbn=False)
+                        if model is None: model=File2Beats(checkpoint_path='final0',device=beat_device,dbn=False)
                         _,down=model(str(f))
                     else:
                         with log.open('a',encoding='utf-8') as stream, redirect_stdout(stream), redirect_stderr(stream):
-                            if model is None: model=File2Beats(checkpoint_path='final0',device='cpu',dbn=False)
+                            if model is None: model=File2Beats(checkpoint_path='final0',device=beat_device,dbn=False)
                             _,down=model(str(f))
-                    data=dict(schema=1,sha256=sha,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
+                    data=dict(schema=1,sha256=sha,beat_device=beat_device,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
                 save(analysis,data)
             if not structurefile.exists():
                 with tempfile.TemporaryDirectory(dir=work) as td:
