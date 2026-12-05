@@ -2,6 +2,10 @@
 
 ## Unreleased (alpha.6 roadmap)
 
+- Add interactive numbered terminal wizard and direct `--interactive` flag.
+- Add balanced and experimental musical whole-song candidate ranking alongside chronological diagnostics.
+- Skip AppleDouble files, handle Ctrl+C without Python traceback, and save failed-track reports.
+
 - Add optional native, structure and hybrid cue profiles alongside the unchanged default AutoQ layout.
 - Add configurable 1–16 cue export limit for alternative profiles and retain full candidate evidence.
 - Use separate default output paths and profile-specific cache reports for comparisons.
