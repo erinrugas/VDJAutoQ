@@ -74,3 +74,20 @@ class Alpha7Tests(unittest.TestCase):
                 with self.assertRaises(ValueError): verify_cues('writer','staged.mp3',expected)
         with patch('subprocess.check_output',return_value=json.dumps({'cues':expected*2})):
             with self.assertRaises(ValueError): verify_cues('writer','staged.mp3',expected)
+
+    def test_batch_stems_are_unique(self):
+        from vdjautoq.engine_batch import distinct_stem_batches
+        paths=[Path('a/song.mp3'),Path('b/song.mp3'),Path('b/other.mp3')]
+        self.assertEqual(list(distinct_stem_batches(paths,2)),[paths[:1],paths[1:]])
+
+    def test_final_source_recheck_blocks_publish(self):
+        with tempfile.TemporaryDirectory() as td:
+            source=Path(td)/'song.mp3'; source.write_bytes(b'original')
+            tmp=Path(td)/'staged'; tmp.write_bytes(b'updated')
+            dest=Path(td)/'output.mp3'
+            sha=digest(source)
+            from unittest.mock import Mock
+            changed=Mock(side_effect=[sha,'different'])
+            with self.assertRaises(ValueError):
+                publish(tmp,dest,source,sha,changed)
+            self.assertFalse(dest.exists())
