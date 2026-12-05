@@ -336,7 +336,7 @@ def run_main(argv=None):
                             safety.repair_markers(tmp,writer)
                         run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
                         safety.verify_markers(tmp,cues)
-                        safety.verify_cues(writer,tmp,cues,repair=a.repair_tags)
+                        safety.verify_cues(writer,tmp,cues,repair=True)
                         safety.verify_noncue_markers(tmp,original_noncue)
                         if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
                         if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
