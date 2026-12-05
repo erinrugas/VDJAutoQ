@@ -234,7 +234,7 @@ def configure():
                 print('\nReady to run')
                 for label,value in rows: print(f'  {label}: {value}')
                 if a['setup']: print(command)
-            choice=choose('Proceed?',['Run','← Back','Cancel','Restart configuration'],2)
+            choice=choose('Proceed?',['Run','← Back','Cancel','Restart configuration'],0)
             if choice==2: return None
             if choice==0: return args
             if choice==3: return ['__back__']
