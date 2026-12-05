@@ -78,9 +78,9 @@ if [[ -e "$HOME/.local/bin/autoq" || -L "$HOME/.local/bin/autoq" ]]; then
   [[ $(readlink "$HOME/.local/bin/autoq" || true) == "$beat/bin/autoq" ]] || { echo 'Existing autoq command not overwritten'; exit 1; }
 else ln -s "$beat/bin/autoq" "$HOME/.local/bin/autoq"; fi
 if [[ -n "$install_dir" ]]; then
-  printf 'For custom installation, export these variables before using autoq:\\n'
-  printf 'export AUTOQ_CUE_FIGHTER_DIR=%q\\n' "$cue"
-  printf 'export AUTOQ_STRUCTURE_CLI=%q\\n' "$structure/bin/all-in-one-infer"
+  printf 'For custom installation, export these variables before using autoq:\n'
+  printf 'export AUTOQ_CUE_FIGHTER_DIR=%q\n' "$cue"
+  printf 'export AUTOQ_STRUCTURE_CLI=%q\n' "$structure/bin/all-in-one-infer"
 fi
 AUTOQ_CUE_FIGHTER_DIR="$cue" AUTOQ_STRUCTURE_CLI="$structure/bin/all-in-one-infer" "$HOME/.local/bin/autoq" --doctor
 printf '\nInstalled. If autoq is not on PATH, run: export PATH="$HOME/.local/bin:$PATH"\n'
