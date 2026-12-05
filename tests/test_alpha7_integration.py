@@ -9,9 +9,9 @@ from vdjautoq.wizard import configure
 class IntegrationTests(unittest.TestCase):
     def test_preview_back_keeps_previous_answers(self):
         with tempfile.TemporaryDirectory() as td:
-            # Preview, folder, profile, CPU back, profile again, CPU entry,
-            # limit, speed, device, batch, mode, review back, mode, run.
-            with patch('vdjautoq.wizard.choose',side_effect=[1,0,0,1,0,0,1,0,0,2,0,2,1,1]), \
+            # Preview, folder, CPU back, folder again, CPU entry, limit,
+            # advanced, profile, speed, device, batch, mode, review back, mode, run.
+            with patch('vdjautoq.wizard.choose',side_effect=[1,0,1,0,0,1,1,0,0,0,2,0,1,1,0]), \
                  patch('vdjautoq.wizard.path_prompt',return_value=td), \
                  patch('vdjautoq.wizard.modern_ui.enabled',return_value=False), \
                  patch('builtins.input',side_effect=['8']):
@@ -57,9 +57,47 @@ class IntegrationTests(unittest.TestCase):
 
     def test_custom_track_limit(self):
         with tempfile.TemporaryDirectory() as td:
-            with patch('vdjautoq.wizard.choose',side_effect=[1,0,0,0,5,0,0,0,0,0,1]), \
+            with patch('vdjautoq.wizard.choose',side_effect=[1,0,0,5,0,0,0]), \
                  patch('vdjautoq.wizard.path_prompt',return_value=td), \
                  patch('vdjautoq.wizard.modern_ui.enabled',return_value=False), \
                  patch('builtins.input',side_effect=['4','37']):
                 args=configure()
             self.assertEqual(args[args.index('--limit')+1],'37')
+
+    def test_recommended_setup_keeps_safe_defaults(self):
+        with tempfile.TemporaryDirectory() as td:
+            with patch('vdjautoq.wizard.choose',side_effect=[0,0,0,0,0,0,0]), \
+                 patch('vdjautoq.wizard.path_prompt',return_value=td), \
+                 patch('vdjautoq.wizard.modern_ui.enabled',return_value=False), \
+                 patch('builtins.input',return_value='8'):
+                args=configure()
+            self.assertEqual(args[args.index('--threads')+1],'8')
+            self.assertEqual(args[args.index('--profile')+1],'autoq')
+            self.assertIn('--accurate',args)
+            self.assertEqual(args[args.index('--device')+1],'cpu')
+            for flag in ('--in-place','--overwrite-cues','--force','--repair-tags'):
+                self.assertNotIn(flag,args)
+
+    def test_advanced_overwrite_choices_do_not_leak_into_recommended(self):
+        with tempfile.TemporaryDirectory() as td:
+            # Set overwrite/force/repair in advanced, then navigate back to setup.
+            # Use question-driven choices instead of fragile positional navigation.
+            visited=[]
+            def pick(question,options,default=0):
+                visited.append(question)
+                if question=='Settings':
+                    return 1 if visited.count(question)==1 else 0
+                if question=='Proceed?':
+                    return 1 if visited.count(question)==1 else 0
+                if visited.count('Proceed?')==1:
+                    return len(options)-1
+                if question in ('Replace existing embedded cues?','Replace previously exported files?','Attempt lossless Markers2 envelope repair on staged copies?'):
+                    return 1
+                return 0
+            with patch('vdjautoq.wizard.choose',side_effect=pick), \
+                 patch('vdjautoq.wizard.path_prompt',return_value=td), \
+                 patch('vdjautoq.wizard.modern_ui.enabled',return_value=False), \
+                 patch('builtins.input',return_value='4'):
+                args=configure()
+            for flag in ('--overwrite-cues','--force','--repair-tags','--in-place'):
+                self.assertNotIn(flag,args)
