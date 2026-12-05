@@ -161,7 +161,12 @@ def run_main(argv=None):
     if a.backup and not a.in_place: p.error('--backup requires --in-place')
     if (a.force or a.repair_tags) and not a.overwrite_cues: p.error('--force and --repair-tags require --overwrite-cues')
     if not a.preview and importlib.util.find_spec('mutagen') is None:
-        p.error('Metadata safety requires mutagen; run autoq --install-ui')
+        try:
+            modern_ui.install_ui()
+        except (OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            p.error(f'Metadata dependencies unavailable: {exc}; run autoq --install-ui')
+        importlib.invalidate_caches()
+        if importlib.util.find_spec('mutagen') is None: p.error('Metadata dependency not found after installation')
     if a.device=='auto' and not a.quiet: print('Device auto: using supported CPU backend',flush=True)
     if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile+' - '+a.selection if a.profile!='autoq' else ''))
     if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
@@ -264,6 +269,7 @@ def run_main(argv=None):
                         safety.repair_markers(tmp)
                     run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
                     safety.verify_markers(tmp,cues)
+                    safety.verify_cues(writer,tmp,cues)
                     if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
                     if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
                     safety.publish(tmp,dest,f,sha,digest,in_place=a.in_place,force=a.force,backup=a.backup)
