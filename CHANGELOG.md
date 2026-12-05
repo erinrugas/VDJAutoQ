@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0-alpha.5
+
+- Refine weak drop candidates using model-supported musical structure and sustained bass evidence measured per bar.
+- Use corroborated breaks or bridges to separate drop cycles and avoid choosing repeated chorus entries prematurely.
+- Identify possible buildup entries from weaker model-backed transitions; distinguish inferred labels in the evidence JSON.
+- Cache supporting bass measurements and retain the baseline when those measurements are unavailable or weak.
+- Add four synthetic regression tests and update README documentation.
+- No new AI engine or training requirement; audio export, CLI options and updater are unchanged. Cue classification remains experimental.
+
 ## 0.9.0-alpha.4
 
 - Simplify default analysis progress and display cue counts, audio verification and elapsed time.
