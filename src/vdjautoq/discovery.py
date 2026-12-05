@@ -6,7 +6,7 @@ from .refine import NAMES, COLORS
 def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
     n=len(grid)-1
     why=dict(evidence)
-    report=dict(experimental=True,method='all-downbeat discovery v2',changes={},candidates=[])
+    report=dict(experimental=True,method='all-downbeat discovery v3',changes={},candidates=[])
     why['_discovery']=report
     if n<16 or any(not math.isfinite(t) for t in grid) or any(b<=a for a,b in zip(grid,grid[1:])):
         report['decision']='Invalid or short downbeat grid'; return baseline,why
@@ -59,7 +59,11 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
         conflict=any(('cue',l) in sources for l in ('BUILD','BREAK','BREAKDOWN','OUTRO')) or any(('section',l) in sources for l in ('bridge','outro','intro'))
         supported=('cue','DROP') in sources or ('section','chorus') in sources
         peak=r['local']>=max(records[j]['local'] for j in range(max(2,i-1),min(n-4,i+1)+1))-.000001
-        impact=r['gain']>=.12 and (r['pulse']>=.10 or sum(v>=.12 for v in r['band_gain'])>=2)
+        # A single transient cannot qualify as a sustained arrival.
+        pre_level=statistics.mean(energy[i-2:i])
+        sustained=sum(v>=pre_level+.08*ref for v in energy[i:i+4])>=3
+        impact=sustained and r['gain']>=.12 and (r['pulse']>=.10 or sum(v>=.12 for v in r['band_gain'])>=2)
+        r['sustained_impact']=sustained
         groove=r['shift']>=.14 and r['novelty']>=.10 and r['pulse']>=-.08 and r['gain']>=-.08
         r['arrival']=bool(not conflict and r['level']>=.55 and r['stability']<=.35 and r['score']>=threshold*(.8 if supported else 1) and r['local']>=local_floor and (peak or supported) and (impact or groove))
         r['breakdown']=bool(r['gain']<=-.10 and (r['pulse']<=-.12 or sum(v<=-.12 for v in r['band_gain'])>=2) and r['local']>=local_floor and r['score']>=threshold*.75 and (peak or bool(sources)))
@@ -67,7 +71,26 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
         # Require independent spectral and rhythmic evidence, a local peak,
         # and a stable four-bar destination; never relax a conflicting label.
         subtle=not conflict and r['level']>=.65 and r['gain']>=-.12 and r['pulse']>=-.15 and r['shift']>=.10 and r['novelty']>=.08 and r['stability']<=.25 and r['local']>=local_floor and peak and r['score']>=max(.18,threshold*.65)
-        r['arrival']=bool(r['arrival'] or subtle)
+        # Continuous grooves may change instrumentation while retaining
+        # pulse and volume. Require a corroborated boundary and persistent
+        # destination, rather than lowering every arrival threshold.
+        before=avg(features,i-2,i)
+        after=avg(features,i,i+4)
+        persistent=sum(spectral(before,features[j])>=.07 for j in range(i,i+4))>=3
+        arrangement_stable=spectral(avg(features,i,i+2),avg(features,i+2,i+4))<=.12
+        relative=not conflict and supported and persistent and arrangement_stable and r['level']>=.55 and r['gain']>=-.12 and r['pulse']>=-.15 and r['novelty']>=.09 and r['local']>=max(.045,local_floor*.65) and (r['shift']>=.06 or sum(v>=.08 for v in r['band_gain'])>=1)
+        r['relative_arrival']=bool(relative)
+        r['arrival']=bool(r['arrival'] or subtle or relative)
+        r['rejections']=[name for name,failed in (
+            ('conflicting model labels',conflict),
+            ('low destination energy',r['level']<.55),
+            ('unstable rhythmic destination',r['stability']>.35),
+            ('weak local boundary',r['local']<local_floor),
+            ('below adaptive score',r['score']<threshold),
+            ('no sustained impact',not impact),
+            ('no groove change',not groove),
+            ('no persistent corroborated arrangement',not relative)
+        ) if failed] if not r['arrival'] else []
         r['subtle_arrival']=bool(subtle)
         r['reason']='arrival evidence' if r['arrival'] else 'reduction evidence' if r['breakdown'] else 'insufficient directional or boundary evidence'
         r['phase_support']={str(k):sum(1 for j in points if j!=i and (j-i)%k==0) for k in (4,8,16,32)}
@@ -98,10 +121,15 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
             growth=(late[0]-pre[0])/ref
             pulse=statistics.mean((p1[k]-p0[k])/refs[k] for k in active)
             explicit=('cue','BUILD') in src
+            if any(('cue',l) in src for l in ('DROP','BREAK','BREAKDOWN','OUTRO')) or ('section','outro') in src: continue
             # A gradual rise must start below the eventual arrival; avoid
             # labeling a fully established groove as a buildup.
             layering=spectral(pre,late)>=.10 and pulse>=.08 and growth>=-.04
-            if (explicit or ((growth>=.06 and pulse>=.06 or layering) and r['local']>=local_floor*.6)) and (pre[0]<avg(features,hi,hi+4)[0]*.97 or layering):
+            # Compare successive preparation windows. A gradual ramp can
+            # start on a quiet phrase boundary without a sharp local peak.
+            middle=avg(features,(i+hi)//2,min(hi,(i+hi)//2+2))
+            ramp=hi-i>=4 and growth>=.09 and pulse>=.06 and pre[0]<=middle[0]<=late[0] and (i in points or (hi-i)%4==0)
+            if (explicit or (((growth>=.06 and pulse>=.06 or layering) and r['local']>=local_floor*.6) or ramp)) and (pre[0]<avg(features,hi,hi+4)[0]*.97 or layering):
                 candidates.append((i, .25*explicit+growth+.35*pulse+.03*min(3,r['phase_support']['4'])))
         result=max(candidates,key=lambda x:(x[1],-x[0]))[0] if candidates else None
         build_cache[lo,hi]=result
@@ -181,9 +209,28 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
         if br is not None: proposal.setdefault(4,br)
         proposal.setdefault(6,second)
         if b is not None: proposal.setdefault(5,b)
+    # Recover missing preparation independently of the chosen cycle tuple.
+    for slot,lo,hi in ((2,1,3),(5,4,6)):
+        if slot in proposal or hi not in proposal: continue
+        lower=proposal.get(lo,proposal.get(3,start))
+        b=build_between(lower,proposal[hi])
+        if b is not None: proposal[slot]=b
     if 7 not in proposal:
         last=max(v for k,v in proposal.items() if k<7)
-        outs=[i for i,r in records.items() if i>last and i>=n//2 and end-i>=4 and r['breakdown'] and (('section','outro') in set(map(tuple,r['sources'])) or (i>=int(.70*n) and not any(j>i for j in arrivals) and r['pulse']<=-.15 and avg(features,i,end)[0]<=avg(features,i-2,i)[0]*.90))]
+        def exit_supported(i):
+            r=records[i]
+            if i<=last or i<n//2 or end-i<4: return False
+            before=avg(features,i-2,i)[0]
+            tail=energy[i:end]
+            if not tail or before<=1e-6: return False
+            # Reject any sustained return to the pre-exit full groove,
+            # even if the average tail is quiet and no discrete arrival exists.
+            recovery=any(statistics.mean(tail[j:j+4])>=before*.95 for j in range(4,len(tail)-3))
+            if recovery or statistics.mean(tail[-4:])>=before*.95 or any(j>i for j in arrivals): return False
+            labeled=('section','outro') in set(map(tuple,r['sources']))
+            simplified=r['breakdown'] or (r['gain']<=-.08 and r['pulse']<=.05 and r['novelty']>=.08 and r['local']>=local_floor)
+            return simplified and (labeled or (i>=int(.70*n) and statistics.mean(tail)<=before*.90))
+        outs=[i for i in records if exit_supported(i)]
         if outs: proposal[7]=outs[0]
     ordered=sorted(proposal.items())
     if any(a[1]>=b[1] for a,b in zip(ordered,ordered[1:])):
