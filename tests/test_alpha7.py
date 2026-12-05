@@ -169,3 +169,23 @@ class Alpha7Tests(unittest.TestCase):
             with self.subTest(length=length):
                 decoded,_=decode_marker_payload(b'\x01\x01'+encoded+b'\0')
                 self.assertEqual(inner_marker_records(decoded),[(b'UNKNOWN',data)])
+
+    def test_post_write_readback_repairs_and_verifies(self):
+        import json, subprocess
+        from unittest.mock import patch
+        from vdjautoq.safety import verify_cues
+        expected=[dict(index=2,ms=16000,label='Drop 1',color='FF0000')]
+        error=subprocess.CalledProcessError(1,['writer','read'],stderr='invalid envelope')
+        with patch('subprocess.check_output',side_effect=[error,json.dumps({'cues':expected})]), patch('vdjautoq.safety.repair_markers',return_value=True) as repair:
+            self.assertTrue(verify_cues('writer','staged.mp3',expected,repair=True))
+            repair.assert_called_once_with('staged.mp3','writer')
+        with patch('subprocess.check_output',side_effect=error), patch('vdjautoq.safety.repair_markers') as repair:
+            with self.assertRaisesRegex(ValueError,'invalid envelope'):
+                verify_cues('writer','staged.mp3',expected)
+            repair.assert_not_called()
+        with patch('subprocess.check_output',side_effect=error), patch('vdjautoq.safety.repair_markers',return_value=True):
+            with self.assertRaisesRegex(ValueError,'after envelope repair'):
+                verify_cues('writer','staged.mp3',expected,repair=True)
+        with patch('subprocess.check_output',side_effect=[error,json.dumps({'cues':[dict(expected[0],ms=16001)]})]), patch('vdjautoq.safety.repair_markers',return_value=True):
+            with self.assertRaisesRegex(ValueError,'differs'):
+                verify_cues('writer','staged.mp3',expected,repair=True)
