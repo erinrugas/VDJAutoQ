@@ -60,3 +60,17 @@ class Alpha7Tests(unittest.TestCase):
             with self.assertRaises(ValueError): verify_markers('unused',[{}])
         with patch('vdjautoq.safety.marker_frames',return_value=[SimpleNamespace(desc='Serato Markers2',data=b'payload')]):
             self.assertTrue(verify_markers('unused',[{}]))
+
+    def test_semantic_readback(self):
+        import json
+        from unittest.mock import patch
+        from vdjautoq.safety import verify_cues
+        expected=[dict(index=2,ms=16000,label='Drop 1',color='FF0000')]
+        with patch('subprocess.check_output',return_value=json.dumps({'cues':expected})):
+            self.assertTrue(verify_cues('writer','staged.mp3',expected))
+        for changed in (dict(ms=16001),dict(label='Build'),dict(color='FFFFFF'),dict(index=3)):
+            actual=[dict(expected[0],**changed)]
+            with patch('subprocess.check_output',return_value=json.dumps({'cues':actual})):
+                with self.assertRaises(ValueError): verify_cues('writer','staged.mp3',expected)
+        with patch('subprocess.check_output',return_value=json.dumps({'cues':expected*2})):
+            with self.assertRaises(ValueError): verify_cues('writer','staged.mp3',expected)
