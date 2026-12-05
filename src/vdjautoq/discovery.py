@@ -6,7 +6,7 @@ from .refine import NAMES, COLORS
 def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
     n=len(grid)-1
     why=dict(evidence)
-    report=dict(experimental=True,method='all-downbeat discovery v3',changes={},candidates=[])
+    report=dict(experimental=True,method='all-downbeat discovery v4',changes={},candidates=[])
     why['_discovery']=report
     if n<16 or any(not math.isfinite(t) for t in grid) or any(b<=a for a,b in zip(grid,grid[1:])):
         report['decision']='Invalid or short downbeat grid'; return baseline,why
@@ -108,6 +108,25 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
     def first_peak(options):
         first=min(options)
         return max((i for i in options if i<=first+1),key=lambda i:(quality(i),-i))
+    def phrase_arrival(i):
+        r=records[i]
+        src=set(map(tuple,r['sources']))
+        return ('section','chorus') in src and r['phase_support']['8']>=2 and r['arrival']
+    def groove_return(first,second):
+        # Require two phrase-supported arrivals with a sustained intervening
+        # arrangement distinct from BOTH destinations. Constant repeated
+        # chorus labels alone cannot authorize another drop.
+        if second-first<16 or not phrase_arrival(first) or not phrase_arrival(second):
+            return False
+        a=avg(features,first,first+4); b=avg(features,second,second+4)
+        ar=avg(rhythm,first,first+4); br=avg(rhythm,second,second+4)
+        for j in range(first+4,second-3):
+            if j+4>second: break
+            m=avg(features,j,j+4); mr=avg(rhythm,j,j+4)
+            if min(spectral(a,m),spectral(b,m))>=.08 and min(pattern(ar,mr),pattern(br,mr))>=.06:
+                if sum(spectral(a,features[k])>=.06 and spectral(b,features[k])>=.06 for k in range(j,j+4))>=3:
+                    return True
+        return False
     build_cache={}
     def build_between(lo,hi):
         if (lo,hi) in build_cache: return build_cache[lo,hi]
@@ -155,6 +174,8 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
             build=build_between(first+3,second)
             if build is not None and second-build>=2:
                 options.append((quality(second)+.15, None,build,second))
+            if groove_return(first,second):
+                options.append((quality(second)+.12,None,build,second))
         return options
     old=slots.get(3)
     earlier=[i for i in arrivals if old is None or i<=old-4]
@@ -162,11 +183,13 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
     # lacks evidence or is demonstrably preceded by a full separate cycle.
     chosen=old
     if earlier:
-        candidate=first_peak(earlier)
+        phased=[i for i in earlier if phrase_arrival(i)]
+        candidate=first_peak(phased or earlier)
         old_supported=old in records and records[old]['arrival']
         prior_cycle=any(c[3]<=old+1 for c in cycles(candidate)) if old is not None else True
         if old is None or not old_supported or (old>start+(end-start)*.55 and prior_cycle):
             chosen=candidate
+    report['first_arrival_selection']={'baseline_bar':old,'earlier_candidates':earlier,'phrase_supported_earlier':[i for i in earlier if phrase_arrival(i)],'chosen_bar':chosen}
     if chosen is None:
         report['decision']='No sufficiently supported first arrival'; return baseline,why
     proposal=dict(slots)
@@ -194,7 +217,7 @@ def discover(raw, structure, grid, features, rhythm, bands, baseline, evidence):
                 (5 not in proposal or (br if br is not None else chosen)<proposal[5]<second))
     matching=[c for c in options if compatible(c)]
     ranked=sorted(options,key=lambda c:(-c[0],c[3],c[1] if c[1] is not None else n))
-    report['cycle_options']=[dict(score=sc,breakdown=br,build=b,drop2=d) for sc,br,b,d in ranked[:20]]
+    report['cycle_options']=[dict(score=sc,breakdown=br,build=b,drop2=d,kind='breakdown' if br is not None else 'preparation' if b is not None else 'distinct groove') for sc,br,b,d in ranked[:20]]
     if weak_cycle and ranked:
         # Do not replace a legitimate quiet first cycle just to spread cues.
         alternatives=[c for c in ranked if c[3]>=current_second+4 and c[1] is not None]
