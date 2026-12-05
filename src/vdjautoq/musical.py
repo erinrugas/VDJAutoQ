@@ -84,24 +84,32 @@ def classify(raw, structure, grid, duration, bass, baseline, evidence):
         nearby=[r for r in first_cycle if first['i']<=r['i']<=first['i']+2]
         first=max(nearby,key=lambda r:r['jump']+r['gain']+.15*int(any(s=='section' for s,l in r['sources'])))
         d1=first['i']
-        for k in (2,3,4,5,6): slots.pop(k,None); why.pop(k,None); why.pop(str(k),None)
-        put(3,d1,'Whole-song structural/native candidate with sustained bass impact')
+        # Keep established dependent cues unless positive evidence fills a missing slot.
+        # A local first-drop adjustment does not invalidate an ordered later cycle.
+        if 2 in slots and slots[2]>=d1:
+            slots.pop(2); why.pop(2,None); why.pop('2',None)
+        if anchor != d1:
+            put(3,d1,'Whole-song structural/native candidate with sustained bass impact')
         def build(lo,hi,slot):
+            if slot in slots: return
             choices=[r for r in records if lo<r['i']<hi and hi-r['i']<=16 and (('cue','BUILD') in r['sources'] or (r['after']<.78 and any(s=='section' for s,l in r['sources']) and r['gain']>=.05))]
             if choices:
                 r=max(choices,key=lambda r:(('cue','BUILD') in r['sources'],r['i']))
                 put(slot,r['i'],'Model-backed buildup before sustained impact; heuristic')
         build(start,d1,2)
-        breaks=[r for r in records if r['i']>=d1+4 and r['breakdown']]
-        if breaks:
-            br=breaks[0]['i']; put(4,br,'Structural/native boundary with sustained bass reduction')
-            later=[r for r in drops if r['i']>=br+2]
-            if later:
+        breaks=[r for r in records if r['i']>=d1+4 and r['breakdown'] and r['i']<slots.get(5,slots.get(6,slots.get(7,end)))]
+        if 4 not in slots and breaks:
+            put(4,breaks[0]['i'],'Structural/native boundary with sustained bass reduction')
+        if 4 in slots:
+            br=slots[4]
+            later=[r for r in drops if max(br+2,slots.get(5,br)+1)<=r['i']<slots.get(7,end)]
+            if later and 6 not in slots:
                 first_later=later[0]['i']
                 local=[r for r in later if r['i']<=first_later+2]
                 for r in local: r['repeat_bass_similarity']=repetition_similarity(bass,d1,r['i'])
                 d2=max(local,key=lambda r:r['jump']+r['gain']+.2*r['repeat_bass_similarity']+.05*min(3,r['phrase_support']['4']))['i']
-                put(6,d2,'Sustained impact after distinct breakdown; relative phrase and bass-pattern evidence'); build(br,d2,5)
+                put(6,d2,'Sustained impact after distinct breakdown; relative phrase and bass-pattern evidence')
+            if 6 in slots: build(br,slots[6],5)
         if slots.get(7,end)<=max(v for k,v in slots.items() if k<7):
             slots.pop(7,None); why.pop(7,None)
     if any(a>=b for a,b in zip([v for k,v in sorted(slots.items())],[v for k,v in sorted(slots.items())][1:])):
