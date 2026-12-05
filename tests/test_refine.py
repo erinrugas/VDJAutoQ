@@ -1,6 +1,7 @@
 import unittest
 from vdjautoq.cli import select
 from vdjautoq.refine import refine
+from vdjautoq.musical import classify
 
 
 def raw(*events):
@@ -52,6 +53,10 @@ class RefineTests(unittest.TestCase):
         self.assertEqual(slots[4],40000)
         self.assertEqual(slots[6],56000)
         self.assertNotIn(2,slots)
+        final, report = classify(model,sections,grid,80,bass,after,why)
+        self.assertEqual(final,after)
+        self.assertIn('Retained baseline',report['_musical']['decision'])
+        self.assertEqual({c['index']+1:c['ms'] for c in final}[6],56000)
 
     def test_missing_or_silent_measurements_keep_baseline(self):
         grid = list(range(0,80,2))
