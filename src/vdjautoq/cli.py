@@ -9,7 +9,8 @@ import time, traceback
 from . import __version__
 from .refine import normalized_grid, measure_bass, refine
 from .profiles import PROFILES, profile_cues
-from . import modern_ui
+from . import modern_ui, safety
+from .musical import classify
 
 HOME=Path.home()
 NAMES=['Mix In','Build','Drop 1','Breakdown','Build 2','Drop 2','Mix Out','End']
@@ -120,6 +121,15 @@ def run_main(argv=None):
     p.add_argument('--install-ui',action='store_true',help='Install optional lightweight terminal UI dependencies in the current venv')
     p.add_argument('--interactive',action='store_true',help='Open terminal setup wizard')
     p.add_argument('--selection',choices=('chronological','balanced','musical'),default='balanced',help='Alternative profile selection across the track (default: balanced)')
+    p.add_argument('--in-place',action='store_true',help='Replace original MP3 only after verification; mandatory backup')
+    p.add_argument('--backup',action='store_true',help='Explicitly acknowledge mandatory in-place backup')
+    p.add_argument('--force',action='store_true',help='Reprocess existing output files; requires --overwrite-cues')
+    p.add_argument('--overwrite-cues',action='store_true',help='Allow replacement of existing Serato cues')
+    p.add_argument('--repair-tags',action='store_true',help='Remove incompatible Serato marker frames on staged copy; requires --overwrite-cues')
+    speed=p.add_mutually_exclusive_group()
+    speed.add_argument('--fast',action='store_true',help='Use baseline selection without extra bass refinement')
+    speed.add_argument('--accurate',action='store_true',help='Use experimental whole-song musical classification (default)')
+    p.add_argument('--device',choices=('auto','cpu'),default='cpu',help='CPU backend; auto currently falls back to CPU')
     a=p.parse_args(argv)
     if a.install_ui:
         if a.source is not None or a.update or a.check_update or a.doctor or a.interactive:
@@ -145,10 +155,15 @@ def run_main(argv=None):
         for name,ok in checks.items(): print(f'{"OK" if ok else "MISSING"}: {name}')
         return int(not all(checks.values()))
     if a.source is None: p.error('source folder required (or use --doctor)')
+    if a.in_place and (a.output is not None or a.preview): p.error('--in-place conflicts with --output and --preview')
+    if a.backup and not a.in_place: p.error('--backup requires --in-place')
+    if (a.force or a.repair_tags) and not a.overwrite_cues: p.error('--force and --repair-tags require --overwrite-cues')
+    if a.in_place or a.force or a.repair_tags or a.overwrite_cues:
+        if importlib.util.find_spec('mutagen') is None: p.error('Metadata safety requires mutagen; run autoq --install-ui')
     if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile+' - '+a.selection if a.profile!='autoq' else ''))
     if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
-    src=a.source.expanduser().resolve(); out=a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
-    if not src.is_dir() or a.limit<0 or not 1<=a.threads<=16 or out==src or out.is_relative_to(src) or src.is_relative_to(out): p.error('Use separate, non-overlapping source and output directories; limit >= 0')
+    src=a.source.expanduser().resolve(); out=src if a.in_place else a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
+    if not src.is_dir() or a.limit<0 or not 1<=a.threads<=16 or (not a.in_place and (out==src or out.is_relative_to(src) or src.is_relative_to(out))): p.error('Use separate, non-overlapping source and output directories; limit >= 0')
     if not shutil.which('ffmpeg'): p.error('ffmpeg not found')
     for x in (uv,writer,aio):
         if not Path(x).is_file(): p.error(f'Missing executable: {x}')
@@ -164,9 +179,17 @@ def run_main(argv=None):
         log=None; track_start=time.monotonic(); prefix=f'[{i}/{len(files)}]'
         try:
             dest=out/f.relative_to(src)
-            if not a.preview and (dest.exists() or dest.is_symlink()):
+            if not a.preview and not a.in_place and not a.force and (dest.exists() or dest.is_symlink()):
                 skip+=1
                 if not a.quiet: print(f'{prefix} Skipped: {f.name} (already exported)',flush=True)
+                continue
+            if a.in_place and (f.with_name(f.name+'.autoq.bak').exists() or f.with_name(f.name+'.autoq.bak').is_symlink()):
+                skip+=1
+                if not a.quiet: print(f'{prefix} Skipped: {f.name} (backup exists)',flush=True)
+                continue
+            if not a.preview and (a.in_place or a.force or a.repair_tags or a.overwrite_cues) and not a.overwrite_cues and safety.marker_frames(f):
+                skip+=1
+                if not a.quiet: print(f'{prefix} Skipped: {f.name} (existing Serato cues)',flush=True)
                 continue
             if not dest.resolve().is_relative_to(out): raise ValueError('Unsafe destination path')
             if not a.quiet: print(f'{prefix} Analyzing: {f.name}',flush=True)
@@ -203,12 +226,16 @@ def run_main(argv=None):
                 cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration'])
                 grid=normalized_grid(data['downbeats'],data['duration'])
                 try:
+                    if a.fast: raise StopIteration
                     bassfile=work/'bass-v1.json'
                     cached=load(bassfile) if bassfile.exists() else {}
                     if cached.get('grid')!=grid or len(cached.get('values',[]))!=len(grid)-1:
                         cached=dict(grid=grid,values=measure_bass(f,grid))
                         save(bassfile,cached)
                     cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+                    cues,evidence=classify(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+                except StopIteration:
+                    pass
                 except Exception:
                     # Supporting audio evidence is optional; do not discard a usable
                     # pretrained-model result if the extra feature cannot be measured.
@@ -216,8 +243,8 @@ def run_main(argv=None):
                         stream.write('Refinement unavailable; using baseline selector.\n')
                         traceback.print_exc(file=stream)
                     if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
-                result=work/'fusion.cues.json'
-                evidence_path=work/'evidence.json'
+                result=work/('fusion-fast.cues.json' if a.fast else 'fusion-alpha7.cues.json')
+                evidence_path=work/('evidence-fast.json' if a.fast else 'evidence-alpha7.json')
             else:
                 cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues,a.selection)
                 result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
@@ -229,13 +256,17 @@ def run_main(argv=None):
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 with tempfile.TemporaryDirectory(dir=dest.parent) as td:
                     tmp=Path(td)/f.name; shutil.copy2(f,tmp)
+                    if a.repair_tags and safety.marker_frames(tmp):
+                        safety.repair_markers(tmp)
                     run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
                     if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
                     if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
-                    os.link(tmp,dest) # atomic no-overwrite publication on same filesystem
+                    safety.publish(tmp,dest,f,sha,digest,in_place=a.in_place,force=a.force,backup=a.backup)
                 if a.verbose: print('Verified identical decoded audio:',dest,flush=True)
             ok+=1
             if not a.quiet: print(f'{prefix} Done: {len(cues)} cues | '+('Preview only' if a.preview else 'Audio verified')+f' | {time.monotonic()-track_start:.1f}s',flush=True)
+            if not a.quiet and i<len(files):
+                print(f'  Estimated remaining: {(time.monotonic()-started)/i*(len(files)-i):.0f}s (varies with cache hits)',flush=True)
         except KeyboardInterrupt:
             print(f'\nCancelled: {ok} successful, {skip} skipped, {fail} failed; {len(files)-i+1} not completed. Resume using the same command.',file=sys.stderr,flush=True)
             return 130
