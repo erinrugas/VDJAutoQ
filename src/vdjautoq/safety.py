@@ -9,7 +9,7 @@ def marker_frames(path):
     except ID3NoHeaderError: return []
     return [frame for frame in tags.getall('GEOB') if frame.desc.lower().startswith('serato markers')]
 
-def normalize_marker_payload(raw):
+def decode_marker_payload(raw):
     """Normalize only the outer base64 envelope; never discard marker bytes."""
     import base64
     import binascii
@@ -30,7 +30,51 @@ def normalize_marker_payload(raw):
     canonical=base64.b64encode(inner).rstrip(b'=')
     if canonical!=unpadded or not inner.startswith(b'\x01\x01'):
         raise ValueError('Ambiguous Markers2 content; refusing recovery')
+    return inner, tail
+
+def inner_marker_records(inner):
+    """Consume every length-framed record; only zero padding may follow."""
+    if not inner.startswith(b'\x01\x01'):
+        raise ValueError('Unknown inner marker version')
+    records=[]
+    pos=2
+    while pos<len(inner):
+        if inner[pos]==0:
+            if any(inner[pos:]):
+                raise ValueError('Nonzero data after inner marker padding')
+            break
+        end=inner.find(b'\0',pos)
+        if end<0 or end+5>len(inner):
+            raise ValueError('Truncated inner marker header')
+        name=inner[pos:end]
+        if not all(32<=byte<=126 for byte in name):
+            raise ValueError('Invalid inner marker name')
+        size=int.from_bytes(inner[end+1:end+5],'big')
+        stop=end+5+size
+        if stop>len(inner):
+            raise ValueError('Truncated inner marker record')
+        records.append((name,inner[end+5:stop]))
+        pos=stop
+    return records
+
+def normalize_marker_payload(raw):
+    import base64
+    inner,tail=decode_marker_payload(raw)
+    inner_marker_records(inner)
+    canonical=base64.b64encode(inner).rstrip(b'=')
     return b'\x01\x01'+b'\n'.join(canonical[i:i+72] for i in range(0,len(canonical),72))+b'\0'+tail
+
+def noncue_markers(path):
+    """Compare exact non-CUE record payloads, in order, before/after writing."""
+    frames=[f for f in marker_frames(path) if f.desc.lower()=='serato markers2']
+    if not frames: return []
+    if len(frames)!=1: raise ValueError('Ambiguous Markers2 frames')
+    inner,_=decode_marker_payload(frames[0].data)
+    return [(name,data) for name,data in inner_marker_records(inner) if name!=b'CUE']
+
+def verify_noncue_markers(path, expected):
+    if noncue_markers(path)!=expected:
+        raise ValueError('Non-cue marker data changed during staged write')
 
 def repair_markers(path, writer):
     """Leave readable tags alone; repair only a reversible envelope on a staged copy."""
@@ -39,6 +83,8 @@ def repair_markers(path, writer):
     frames=[f for f in marker_frames(path) if f.desc.lower()=='serato markers2']
     if not frames: return False
     if len(frames)!=1: raise ValueError('Ambiguous Markers2 frames')
+    # A successful upstream read alone does not prove complete consumption.
+    noncue_markers(path)
     command=[str(writer),'read',str(path)]
     try:
         subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
