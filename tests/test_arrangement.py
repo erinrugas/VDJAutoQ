@@ -41,3 +41,10 @@ class ArrangementTests(unittest.TestCase):
     def test_missing_features_leave_baseline(self):
         baseline=[cue(1,0),cue(8,80)]
         self.assertEqual(adapt([],{},list(range(0,82,2)),[],baseline,{}),(baseline,{}))
+
+    def test_local_correction_cannot_cross_unassigned_bridge(self):
+        grid=list(range(0,82,2))
+        features=[row(.85,.7,0)]*8+[row(.9,.8,0)]*2+[row(.82,.55,2)]*2+[row(1.,1.,1)]*28
+        baseline=[cue(1,0),cue(3,16),cue(8,80)]
+        result,_=adapt(raw((16,'BUILD'),(16,'DROP'),(20,'BREAK'),(24,'DROP')),structure((16,'verse'),(20,'bridge'),(24,'chorus')),grid,features,baseline,{})
+        self.assertEqual(next(c['ms'] for c in result if c['index']==2),16000)
