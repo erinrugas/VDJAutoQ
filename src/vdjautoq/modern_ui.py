@@ -84,14 +84,15 @@ def select_option(question, options, default=0):
 
     # No background fill, reverse video, or cursor-line highlighting.
     # Keep the terminal's own background; the banner retains its black backing.
+    options_window = Window(FormattedTextControl(render, focusable=True, show_cursor=False), height=len(options), dont_extend_height=True, always_hide_cursor=True)
     root = HSplit([
         Window(FormattedTextControl(FormattedText([(RED, "◆ "), (WHITE, question)])), height=1, dont_extend_height=True),
         Window(height=1),
-        Window(FormattedTextControl(render, show_cursor=False), height=len(options), dont_extend_height=True, always_hide_cursor=True),
+        options_window,
         Window(height=1),
         Window(FormattedTextControl("  ↑/↓ Select · Enter Confirm · Ctrl+C Cancel"), height=1, dont_extend_height=True),
     ], height=len(options)+4)
-    app = Application(layout=Layout(root), key_bindings=keys, full_screen=False,
+    app = Application(layout=Layout(root, focused_element=options_window), key_bindings=keys, full_screen=False,
                       erase_when_done=True, style=Style.from_dict({}), include_default_pygments_style=False)
     index = app.run()
     # Keep the transcript compact: only meaningful choices, no navigation receipts.
