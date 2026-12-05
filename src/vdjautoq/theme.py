@@ -12,8 +12,9 @@ BANNER_COLORS = (ANSI_WHITE, ANSI_WHITE, ANSI_WHITE, ANSI_WHITE, ANSI_RED, ANSI_
 
 PROMPT_STYLE = {
     "selected": "fg:#ffffff bg:#e21221 bold",
-    "option": "fg:#ffffff",
-    "frame.border": "fg:#e21221",
-    "frame.label": "fg:#ffffff bold",
-    "placeholder": "fg:#999999",
+    "option": "fg:#ffffff bg:#000000",
+    "frame.border": "fg:#e21221 bg:#000000",
+    "frame.label": "fg:#ffffff bg:#000000 bold",
+    "placeholder": "",
+    "menu": "fg:#ffffff bg:#000000",
 }
