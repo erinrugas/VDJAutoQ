@@ -4,7 +4,7 @@ from pathlib import Path
 from vdjautoq.cli import profile_report_paths, write_failure_report, load
 from unittest.mock import patch
 from vdjautoq.profiles import profile_cues
-from vdjautoq.wizard import choose, number, path_prompt
+from vdjautoq.wizard import choose, number, path_prompt, menu_fits, NAVIGATION_FOOTER
 
 class FoundationTests(unittest.TestCase):
     def test_balanced_spans_track(self):
@@ -70,3 +70,17 @@ class FoundationTests(unittest.TestCase):
     def test_path_is_not_shell_execution(self):
         with patch('builtins.input',return_value='/tmp/Music; echo hello'):
             self.assertEqual(path_prompt('Folder','~/Music'),'/tmp/Music; echo hello')
+
+    def test_menu_width_accounts_for_footer_and_wrap(self):
+        options=['Prepare music','Preview cues only','Exit']
+        self.assertFalse(menu_fits('Action',options,40,24))
+        self.assertFalse(menu_fits('Action',options,len(NAVIGATION_FOOTER),24))
+        self.assertTrue(menu_fits('Action',options,len(NAVIGATION_FOOTER)+1,24))
+
+    def test_menu_height_accounts_for_cursor_movement(self):
+        self.assertFalse(menu_fits('Action',['Prepare music','Exit'],80,5))
+        self.assertTrue(menu_fits('Action',['Prepare music','Exit'],80,6))
+
+    def test_narrow_terminal_uses_numbered_fallback(self):
+        with patch('vdjautoq.wizard.fancy',return_value=True), patch('vdjautoq.wizard.shutil.get_terminal_size',return_value=(40,24)), patch('builtins.input',return_value='2'):
+            self.assertEqual(choose('Action',['Prepare music','Exit']),1)
