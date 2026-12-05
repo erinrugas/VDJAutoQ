@@ -110,7 +110,8 @@ def select_groove(raw, structure, grid, features, rhythm, baseline, evidence):
         if slot not in slots: continue
         old=slots[slot]; r=records.get(old)
         if not r or r['arrival'] or ('cue','BUILD') not in r['sources']: continue
-        options=[i for i in arrivals if old<i<=old+4 and i<min([v for k,v in slots.items() if k>slot]+[outro])]
+        boundary=min([i for i,p in points.items() if i>old and (('section','bridge') in p and any(('cue',l) in p for l in ('BREAK','BREAKDOWN','CUT')) or any(('cue',l) in p for l in ('BREAK','BREAKDOWN')) and any(k=='section' for k,l in p))]+[v for k,v in slots.items() if k>slot]+[outro])
+        options=[i for i in arrivals if old<i<=old+4 and i<boundary]
         if options and put(slot,earliest(options),'Local groove arrival after explicit buildup'):
             if build not in slots: put(build,old,'Explicit buildup before groove arrival')
     if 3 in slots:
