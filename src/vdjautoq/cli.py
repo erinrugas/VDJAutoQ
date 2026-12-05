@@ -11,6 +11,7 @@ from .refine import normalized_grid, measure_bass, refine
 from .profiles import PROFILES, profile_cues
 from . import modern_ui, safety
 from .musical import classify
+from .transitions import measure_bands, improve
 from .engine_batch import distinct_stem_batches
 
 HOME=Path.home()
@@ -307,6 +308,13 @@ def run_main(argv=None):
                             save(bassfile,cached)
                         cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
                         cues,evidence=classify(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+                        bandsfile=work/'bands-v1.json'
+                        bands=load(bandsfile) if bandsfile.exists() else {}
+                        if bands.get('grid')!=grid or len(bands.get('values',[]))!=len(grid)-1:
+                            bands=dict(grid=grid,values=measure_bands(f,grid))
+                            if digest(f)!=sha: raise ValueError('Source changed during band analysis')
+                            save(bandsfile,bands)
+                        cues,evidence=improve(data['candidates'],structure,grid,bands['values'],cues,evidence)
                     except StopIteration:
                         pass
                     except Exception:
@@ -316,8 +324,8 @@ def run_main(argv=None):
                             stream.write('Refinement unavailable; using baseline selector.\n')
                             traceback.print_exc(file=stream)
                         if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
-                    result=work/('fusion-fast.cues.json' if a.fast else 'fusion-alpha7.cues.json')
-                    evidence_path=work/('evidence-fast.json' if a.fast else 'evidence-alpha7.json')
+                    result=work/('fusion-fast.cues.json' if a.fast else 'fusion-alpha9.cues.json')
+                    evidence_path=work/('evidence-fast.json' if a.fast else 'evidence-alpha9.json')
                 else:
                     cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues,a.selection)
                     result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
