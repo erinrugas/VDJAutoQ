@@ -3,7 +3,7 @@
 ## Unreleased (alpha.7)
 
 - Add experimental whole-song transition classification, meter estimates, relative phrase support and bass-pattern repetition evidence.
-- Add staged in-place replacement, mandatory backups, explicit overwrite and repair options, marker payload presence and decoded audio checks.
+- Add staged in-place replacement, mandatory backups, explicit overwrite and lossless envelope repair options, marker payload presence and decoded audio checks. Reject unrecoverable tags rather than deleting marker data.
 - Add baseline fast mode, CPU/auto selection, engine timings, ETA and distro prerequisite guidance.
 - Verify staged embedded cue slots, milliseconds, labels and colors via Cue Fighter readback; protect original hashes, backups and cache identity.
 - Add opt-in multi-track CUE-DETR and All-In-One CLI processing, Beat This CPU/auto/CUDA selection, and individual fallback.
