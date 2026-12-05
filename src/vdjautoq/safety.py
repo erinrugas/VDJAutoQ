@@ -19,6 +19,7 @@ def repair_markers(path):
     tags.save(path,v2_version=3)
 
 def publish(tmp,dest,source,sha,digest,*,in_place=False,force=False,backup=False):
+    if source.is_symlink(): raise ValueError('Refusing symlink source')
     if digest(source)!=sha: raise ValueError('Source changed during processing')
     if dest.is_symlink(): raise ValueError('Refusing symlink destination')
     if in_place:
@@ -42,3 +43,12 @@ def publish(tmp,dest,source,sha,digest,*,in_place=False,force=False,backup=False
         os.replace(tmp,dest)
     else:
         os.link(tmp,dest)
+
+def verify_markers(path, cues):
+    """Verify presence of a nonempty Serato marker payload.
+    This is a structural check, not a semantic decoder or a DJ import test.
+    """
+    frames=[f for f in marker_frames(path) if f.desc.lower()=='serato markers2']
+    if not cues or len(frames)!=1 or not frames[0].data:
+        raise ValueError('Missing or ambiguous Serato Markers2 payload')
+    return True
