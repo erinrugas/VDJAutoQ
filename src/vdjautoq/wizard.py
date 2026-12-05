@@ -139,7 +139,13 @@ def path_prompt(prompt, example, default=None, existing=False):
 def wizard():
     banner()
     if modern_ui.terminal_ok() and not modern_ui.available():
-        print('Enhanced terminal UI is optional. Run autoq --install-ui to enable it.')
+        if choose('Install lightweight terminal UI dependencies?', ['Use basic prompts','Install now'])==1:
+            try:
+                modern_ui.install_ui()
+                import importlib
+                importlib.invalidate_caches()
+            except (OSError, RuntimeError, __import__('subprocess').CalledProcessError) as exc:
+                print(f'UI setup failed; using basic prompts: {exc}')
     while True:
         args=configure()
         if args is None or args != ['__back__']:
