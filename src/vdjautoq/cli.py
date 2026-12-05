@@ -4,6 +4,8 @@ No training, no XML writes. Existing output files are never overwritten.
 """
 import argparse, hashlib, json, os, shutil, statistics, subprocess, tempfile, sys, importlib.util
 from pathlib import Path
+from contextlib import redirect_stdout, redirect_stderr
+import time, traceback
 from . import __version__
 
 HOME=Path.home()
@@ -63,18 +65,31 @@ def select(raw, structure, grid, duration):
     put(8,end,'Last detected downbeat (not physical EOF)')
     return [dict(index=i-1,ms=round(t*1000),label=NAMES[i-1],color=COLORS[i-1]) for i,t in sorted(slots.items())],evidence
 
+def run_engine(command, *, cwd, log, verbose=False):
+    """Keep child output in a per-track log unless verbose is requested."""
+    with log.open('a', encoding='utf-8') as stream:
+        stream.write(f'\nEngine: {command[0]}\n')
+        stream.flush()
+        if verbose:
+            subprocess.run(command, cwd=cwd, check=True)
+        else:
+            subprocess.run(command, cwd=cwd, check=True, stdout=stream, stderr=subprocess.STDOUT)
+
 def main():
     p=argparse.ArgumentParser(prog='autoq',description=__doc__)
-    p.add_argument('source',type=Path,nargs='?'); p.add_argument('--output',type=Path)
-    p.add_argument('--limit',type=int,default=0,help='0 = unlimited (default)'); p.add_argument('--threads',type=int,default=4)
-    p.add_argument('--preview',action='store_true'); p.add_argument('--version',action='version',version=f'VDJAutoQ {__version__}'); p.add_argument('--doctor',action='store_true')
-    p.add_argument('--cue-fighter-dir',type=Path,default=Path(os.getenv('AUTOQ_CUE_FIGHTER_DIR',str(HOME/'cue-fighter'))))
-    p.add_argument('--structure-cli',type=Path,default=Path(os.getenv('AUTOQ_STRUCTURE_CLI',str(HOME/'AutoCue-Structure/.venv/bin/all-in-one-infer'))))
-    p.add_argument('--cache-dir',type=Path,default=Path(os.getenv('AUTOQ_CACHE_DIR',str(HOME/'AutoCue-V9-Cache'))))
+    p.add_argument('source',type=Path,nargs='?',help='Source folder; recursively scan MP3 files'); p.add_argument('--output',type=Path,help='Separate export folder (default: source name + " - AutoCued")')
+    p.add_argument('--limit',type=int,default=0,help='0 = unlimited (default)'); p.add_argument('--threads',type=int,default=4,help='CPU thread setting, 1–16 (default: 4)')
+    p.add_argument('--preview',action='store_true',help='Analyze and save evidence JSON without exporting MP3s'); p.add_argument('--version',action='version',version=f'VDJAutoQ {__version__}'); p.add_argument('--doctor',action='store_true',help='Check required tools and Python modules')
+    p.add_argument('--cue-fighter-dir',type=Path,default=Path(os.getenv('AUTOQ_CUE_FIGHTER_DIR',str(HOME/'cue-fighter'))),help='Cue Fighter checkout directory (AUTOQ_CUE_FIGHTER_DIR; default: ~/cue-fighter)')
+    p.add_argument('--structure-cli',type=Path,default=Path(os.getenv('AUTOQ_STRUCTURE_CLI',str(HOME/'AutoCue-Structure/.venv/bin/all-in-one-infer'))),help='All-In-One executable (AUTOQ_STRUCTURE_CLI)')
+    p.add_argument('--cache-dir',type=Path,default=Path(os.getenv('AUTOQ_CACHE_DIR',str(HOME/'AutoCue-V9-Cache'))),help='Analysis and logs directory (AUTOQ_CACHE_DIR; default: ~/AutoCue-V9-Cache)')
+    output_mode=p.add_mutually_exclusive_group()
+    output_mode.add_argument('-v','--verbose',action='store_true',help='Show engine output, cue timestamps and paths')
+    output_mode.add_argument('-q','--quiet',action='store_true',help='Show only final summary and errors during analysis')
     updates=p.add_mutually_exclusive_group()
     updates.add_argument('--update',action='store_true',help='Install a newer published VDJAutoQ wheel')
     updates.add_argument('--check-update',action='store_true',help='Check for a newer version without installing')
-    p.add_argument('--pre',action='store_true',help='Include pre-releases when checking or updating')
+    p.add_argument('--pre',action='store_true',help='Include pre-releases when checking or updating (alpha/beta/RC installs already include them)')
     a=p.parse_args()
     if a.update or a.check_update:
         if a.source is not None or a.doctor: p.error('Use update commands separately from analysis or --doctor')
@@ -99,27 +114,41 @@ def main():
     from beat_this.inference import File2Beats
     torch.set_num_threads(a.threads); model=None
     files=sorted(f for f in src.rglob('*') if f.is_file() and not f.is_symlink() and f.suffix.lower()=='.mp3' and f.resolve().is_relative_to(src)); files=files[:a.limit] if a.limit else files
-    print(f'{len(files)} MP3 files selected',flush=True); ok=skip=fail=0
+    started=time.monotonic(); ok=skip=fail=0
+    if not a.quiet: print(f'VDJAutoQ {__version__} | {len(files)} MP3 files | {a.threads} CPU threads'+(' | Preview' if a.preview else ''),flush=True)
     if not files: print('No MP3 files found'); return 1
-    for f in files:
+    for i,f in enumerate(files,1):
+        log=None; track_start=time.monotonic(); prefix=f'[{i}/{len(files)}]'
         try:
             dest=out/f.relative_to(src)
-            if not a.preview and (dest.exists() or dest.is_symlink()): print('SKIP existing:',dest,flush=True); skip+=1; continue
+            if not a.preview and (dest.exists() or dest.is_symlink()):
+                skip+=1
+                if not a.quiet: print(f'{prefix} Skipped: {f.name} (already exported)',flush=True)
+                continue
             if not dest.resolve().is_relative_to(out): raise ValueError('Unsafe destination path')
-            print('Analyzing:',f.name,flush=True); sha=digest(f); key=hashlib.sha256(str(f).encode()).hexdigest()[:12]; work=cache/sha; work.mkdir(parents=True,exist_ok=True)
+            if not a.quiet: print(f'{prefix} Analyzing: {f.name}',flush=True)
+            sha=digest(f); key=hashlib.sha256(str(f).encode()).hexdigest()[:12]; work=cache/sha; work.mkdir(parents=True,exist_ok=True)
+            log=work/'engine.log'
+            log.write_text('',encoding='utf-8')
             analysis=work/'analysis.json'; structurefile=work/'structure.json'; data=load(analysis) if analysis.exists() else {}
             if data.get('sha256')!=sha or data.get('schema')!=1:
                 prior=old/key/'v6-analysis.json'; data=load(prior) if prior.exists() else {}
                 if data.get('sha256')!=sha or data.get('schema')!=1:
                     with tempfile.TemporaryDirectory(dir=work) as td:
-                        subprocess.run([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,check=True)
+                        run_engine([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,log=log,verbose=a.verbose)
                         raw=load(Path(td)/(f.stem+'.cues.json'))['cues']
-                    if model is None: model=File2Beats(checkpoint_path='final0',device='cpu',dbn=False)
-                    _,down=model(str(f)); data=dict(schema=1,sha256=sha,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
+                    if a.verbose:
+                        if model is None: model=File2Beats(checkpoint_path='final0',device='cpu',dbn=False)
+                        _,down=model(str(f))
+                    else:
+                        with log.open('a',encoding='utf-8') as stream, redirect_stdout(stream), redirect_stderr(stream):
+                            if model is None: model=File2Beats(checkpoint_path='final0',device='cpu',dbn=False)
+                            _,down=model(str(f))
+                    data=dict(schema=1,sha256=sha,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
                 save(analysis,data)
             if not structurefile.exists():
                 with tempfile.TemporaryDirectory(dir=work) as td:
-                    subprocess.run([str(aio),str(f),'--device','cpu','--out-dir',td],cwd=work,check=True)
+                    run_engine([str(aio),str(f),'--device','cpu','--out-dir',td],cwd=work,log=log,verbose=a.verbose)
                     results=[]
                     for j in Path(td).rglob('*.json'):
                         d=load(j)
@@ -128,17 +157,26 @@ def main():
                     save(structurefile,results[0])
             structure=load(structurefile); cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration']); result=work/'fusion.cues.json'
             save(result,dict(meta=dict(source=str(f),version='0.9-experimental'),cues=cues)); save(work/'evidence.json',evidence)
-            print([(c['label'],c['ms']) for c in cues],flush=True)
+            if a.verbose: print([(c['label'],c['ms']) for c in cues],flush=True)
             if not a.preview:
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 with tempfile.TemporaryDirectory(dir=dest.parent) as td:
                     tmp=Path(td)/f.name; shutil.copy2(f,tmp)
-                    subprocess.run([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,check=True)
+                    run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
                     if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
                     if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
                     os.link(tmp,dest) # atomic no-overwrite publication on same filesystem
-                print('Verified identical decoded audio:',dest,flush=True)
+                if a.verbose: print('Verified identical decoded audio:',dest,flush=True)
             ok+=1
-        except Exception as e: fail+=1; print('FAILED:',f,e,flush=True)
-    print(f'{ok} successful, {skip} skipped, {fail} failed. Output: {out}; analysis: {cache}',flush=True); return int(bool(fail))
+            if not a.quiet: print(f'{prefix} Done: {len(cues)} cues | '+('Preview only' if a.preview else 'Audio verified')+f' | {time.monotonic()-track_start:.1f}s',flush=True)
+        except Exception as e:
+            fail+=1
+            if log is not None:
+                try:
+                    with log.open('a',encoding='utf-8') as stream: traceback.print_exc(file=stream)
+                except OSError: pass
+            print(f'{prefix} FAILED: {f.name}: {e}'+(f' | Log: {log}' if log else ''),file=sys.stderr,flush=True)
+    print(f'{ok} successful, {skip} skipped, {fail} failed | {time.monotonic()-started:.1f}s',flush=True)
+    print(f'Analysis: {cache}' if a.preview else f'Output: {out}',flush=True)
+    return int(bool(fail))
 if __name__=='__main__': raise SystemExit(main())

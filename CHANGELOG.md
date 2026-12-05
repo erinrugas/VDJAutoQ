@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0-alpha.4
+
+- Simplify default analysis progress and display cue counts, audio verification and elapsed time.
+- Add mutually exclusive verbose and quiet analysis modes.
+- Capture engine diagnostics in the analysis cache in non-verbose modes.
+- Document CLI parameters and add output-mode tests.
+- No change to cue selection or audio export.
+
+## 0.9.0-alpha.3
+
+- Fix executable path validation during batch processing.
+
 ## 0.9.0-alpha.2
 
 - Add `autoq --check-update` and `autoq --update` using GitHub release wheels.

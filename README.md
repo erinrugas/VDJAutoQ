@@ -1,60 +1,267 @@
 # VDJAutoQ
 
-Local AI-assisted hot cue generation for VirtualDJ. A hobby project, currently experimental. No subscription, custom training or background service. Not affiliated with VirtualDJ.
+**Spend less time setting hot cues and more time mixing.**
 
-## Install (Linux, Python 3.12)
+VDJAutoQ is a local, AI-assisted hot cue generator for VirtualDJ. It analyzes MP3 files and saves new copies with embedded hot cues, keeping your original music untouched.
 
-System prerequisites: uv, git, Rust/Cargo, FFmpeg/ffprobe and build tools. On Arch/CachyOS install missing system tools with `sudo pacman -S --needed git rust ffmpeg base-devel` and install uv using https://docs.astral.sh/uv/getting-started/installation/ if needed. Review [third-party terms](THIRD_PARTY.md) before installing; Cue Fighter has no explicit visible upstream license and model weights may restrict use.
+A personal hobby project, currently in alpha. No subscription, manual model training or background service required. Not affiliated with VirtualDJ.
 
-From this repository's root:
+[![Tests](https://github.com/erinrugas/VDJAutoQ/actions/workflows/tests.yml/badge.svg)](https://github.com/erinrugas/VDJAutoQ/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/erinrugas/VDJAutoQ?include_prereleases)](https://github.com/erinrugas/VDJAutoQ/releases)
+[![License: MIT](https://img.shields.io/badge/wrapper-MIT-blue.svg)](LICENSE)
 
-```sh
+[Installation](#installation) · [Quick start](#quick-start) · [Command reference](#command-reference) · [Updating](#updating) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
+
+## Features
+
+- Automatic MP3 hot cues using three pretrained music-analysis models.
+- Up to eight named, color-coded hot cues per track.
+- Batch processing with no software-imposed song limit.
+- Original filenames, relative folder structure and audio quality preserved.
+- Separate output folder; existing output files are never overwritten.
+- Cached analysis, resumable processing and configurable CPU threads.
+- Simple terminal output, with verbose and quiet modes.
+- Built-in update checker and updater.
+
+> **Alpha software:** Cue placement is experimental. Some musical sections may be mislabeled or missing. Review the results before using them in a live set.
+
+## Installation
+
+Currently intended for Linux with Python 3.12. Developed on CachyOS. Other distributions and fresh installations have not been fully tested.
+
+### 1. Install prerequisites
+
+On Arch Linux / CachyOS, install any missing system tools:
+
+```bash
+sudo pacman -S --needed git rust ffmpeg base-devel github-cli
+```
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) if you do not already have it.
+
+### 2. Install VDJAutoQ
+
+```bash
+git clone https://github.com/erinrugas/VDJAutoQ.git
+cd VDJAutoQ
+```
+
+Read [third-party terms](THIRD_PARTY.md) first. All-In-One model weights have noncommercial restrictions, and Cue Fighter does not have an explicit visible upstream license.
+
+If you accept the applicable terms:
+
+```bash
 bash install.sh --accept-noncommercial-models
 ```
 
-The installer reuses existing `~/VirtualDJ-AutoCue/.venv`, `~/AutoCue-Structure/.venv` and `~/cue-fighter` installations or attempts to install missing ones. It does not upgrade existing upstream checkouts. New dependency installation requires network access and may download large model files. Upstream installation on a fresh machine has not been end-to-end verified. Add `~/.local/bin` to PATH if needed (`fish_add_path ~/.local/bin` in fish, or `export PATH="$HOME/.local/bin:$PATH"` in bash/zsh).
+The installer reuses existing compatible AI installations or attempts to install missing dependencies. It does not update existing upstream checkouts. Initial setup and first analysis may download large model files.
 
-## Usage
+### 3. Verify installation
 
-```sh
-autoq --doctor
+```bash
 autoq --version
-autoq "$HOME/Music/2026 - Downloaded" --output "$HOME/Music/2026 - AutoCued-Test" --limit 5 --threads 4
-autoq "$HOME/Music/2026 - Downloaded" --output "$HOME/Music/2026 - AutoCued" --limit 0 --threads 4
+autoq --doctor
 ```
 
-Default output is a sibling folder with ` - AutoCued` appended. Default limit is unlimited; default thread configuration is four (not an OS-enforced CPU cap). Use `--preview` to generate JSON evidence only. Source and output must be non-overlapping directories. Processes MP3 files recursively, preserving relative filenames. Existing outputs are skipped; the limit counts selected inputs, including skipped files. Use a new output directory for a clean rerun. Ctrl+C stops processing; rerunning skips completed exports. `--help` lists dependency and cache path overrides. The cache defaults to `~/AutoCue-V9-Cache`; previous compatible v6 caches may be reused. Remove or change the cache path when testing different model versions.
+If the command is not found, add the local binary directory to your PATH:
 
-## Pipeline
+- Fish: `fish_add_path ~/.local/bin`
+- Bash/Zsh: `export PATH="$HOME/.local/bin:$PATH"` (add to your shell configuration to persist it).
 
-CUE-DETR through Cue Fighter proposes positions (labels are heuristic), All-In-One supplies functional structure, and Beat This! supplies downbeats. The wrapper uses deterministic fusion rules, not a trained final classifier. It may leave slots empty or misclassify sections; do not assume agreement means accuracy. No model is trained by user corrections. The eight-pad target is Mix In (green), Build (yellow), Drop 1 (red), Breakdown (blue), Build 2 (orange), Drop 2 (red), Mix Out (purple), End (gray; last detected downbeat, not EOF).
+## Quick start
 
-The writer replaces Serato cue entries on a temporary copy only. FFmpeg hashes decoded PCM before and after; mismatches reject the export. No audio re-encoding is performed. A 320 kbps source stays at its original quality. Other tag preservation depends on the writer; competing cue tags may still exist. Source files and VirtualDJ XML are not modified. Output files are published atomically without overwriting, on filesystems supporting hard links. Enable reading Serato markers in VirtualDJ and import the new output folder; existing database entries may cache old cues. MP3 only in this release. First use may need network access for model downloads and uv dependencies.
+### Try five tracks first
 
-## Development
-
-Run offline unit tests from the repository root:
-
-```sh
-PYTHONPATH=src python -m unittest discover -s tests -v
+```bash
+autoq "$HOME/Music/MyPlaylist" --limit 5
 ```
 
-Tests cover CLI and selector logic, not actual inference or VirtualDJ import. Do not commit music, personal databases, analysis caches or model files. Contributions and forks welcome. See THIRD_PARTY.md before redistributing dependencies. MIT proposed for the wrapper; repository owner should confirm before publishing.
+### Process an entire folder
 
-## Updating and releases
+```bash
+autoq "$HOME/Music/MyPlaylist"
+```
 
-Install GitHub CLI (`sudo pacman -S --needed github-cli` on Arch/CachyOS) and run `gh auth login` if needed. The updater uses GitHub Releases from `erinrugas/VDJAutoQ`; forks should change `REPOSITORY` in `src/vdjautoq/update.py` to their own trusted upstream before distributing their builds.
+By default, VDJAutoQ recursively finds MP3 files, processes one song at a time with a four-thread configuration, and saves the results to a sibling folder:
 
-```sh
+```text
+Music/
+├── MyPlaylist/                # Original music (untouched)
+│   └── Track.mp3
+└── MyPlaylist - AutoCued/      # Copies with hot cues
+    └── Track.mp3
+```
+
+Open the output folder in VirtualDJ and load a processed track. Ensure reading Serato markers is enabled in VirtualDJ. Existing database entries can retain older cues, so use a fresh output folder when testing changes.
+
+### Choose your own output folder
+
+```bash
+autoq "$HOME/Music/MyPlaylist" \
+  --output "$HOME/Music/Ready to DJ" \
+  --limit 5 --threads 4
+```
+
+### Preview without exporting
+
+```bash
+autoq "$HOME/Music/MyPlaylist" --limit 5 --preview --verbose
+```
+
+Preview saves cue predictions and supporting evidence as JSON in the analysis cache, without writing MP3 copies.
+
+## Command reference
+
+```text
+autoq SOURCE [options]
+autoq --help
+```
+
+### Music processing
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `SOURCE` | Required | Folder containing your music. Subfolders are scanned automatically. |
+| `--output PATH` | Source name + ` - AutoCued` | Choose where processed copies are saved. |
+| `--limit N` | `0` (unlimited) | Select the first N sorted MP3 files. Already exported files count toward the limit. |
+| `--threads N` | `4` | Configure CPU threads (1–16). Not a hard operating-system resource cap. |
+| `--preview` | Off | Analyze and save cue evidence only; do not export music. |
+| `-v`, `--verbose` | Off | Show detailed engine logs, cue timestamps and export paths. |
+| `-q`, `--quiet` | Off | Hide per-track progress; show the final summary and errors. |
+
+Source and output directories must not overlap. Press Ctrl+C to stop; rerun the same command to skip completed exports. To regenerate existing outputs with a new version, choose a fresh output folder.
+
+### Terminal output
+
+Default mode is designed for everyday use. Example (illustrative):
+
+```text
+VDJAutoQ 0.9.0a4 | 2 MP3 files | 4 CPU threads
+[1/2] Analyzing: Track A.mp3
+[1/2] Done: 6 cues | Audio verified | 24.1s
+[2/2] Analyzing: Track B.mp3
+[2/2] Done: 7 cues | Audio verified | 31.5s
+2 successful, 0 skipped, 0 failed | 55.6s
+Output: /home/user/Music/MyPlaylist - AutoCued
+```
+
+| Mode | Example | Best for |
+| --- | --- | --- |
+| Default | `autoq ~/Music/MyPlaylist` | Everyday preparation |
+| Verbose | `autoq ~/Music/MyPlaylist -v` | Debugging analysis and cue placement |
+| Quiet | `autoq ~/Music/MyPlaylist -q` | Large unattended batches |
+
+Verbose and quiet are mutually exclusive. Errors remain visible. In default and quiet modes, child engine logs and Python inference output are written to the cache; some native library messages may still appear. Verbose mode shows engine output directly instead of fully saving it to the log.
+
+### Maintenance commands
+
+Run these separately from music processing.
+
+| Option | What it does |
+| --- | --- |
+| `-h`, `--help` | Show available commands and options. |
+| `--version` | Show the installed version. |
+| `--doctor` | Check local dependencies. |
+| `--check-update` | Check GitHub for a newer release. |
+| `--update` | Install a newer VDJAutoQ release. |
+| `--pre` | Include alpha, beta and release candidates with update/check-update. |
+
+### Advanced options
+
+Most users can leave these unchanged. Command-line options override environment variables.
+
+| Option | Environment variable | Default path |
+| --- | --- | --- |
+| `--cache-dir PATH` | `AUTOQ_CACHE_DIR` | `~/AutoCue-V9-Cache` |
+| `--cue-fighter-dir PATH` | `AUTOQ_CUE_FIGHTER_DIR` | `~/cue-fighter` |
+| `--structure-cli PATH` | `AUTOQ_STRUCTURE_CLI` | `~/AutoCue-Structure/.venv/bin/all-in-one-infer` |
+
+The cache stores model predictions, downbeats, cue evidence and per-track `engine.log` files under the source file SHA-256. Logs are replaced on each analysis attempt. Compatible older v6 analysis caches may also be reused. Use a separate cache when evaluating different model versions.
+
+## Hot cue layout
+
+| Pad | Color | Name | Intended position |
+| ---: | --- | --- | --- |
+| 1 | 🟢 Green | Mix In | Start of a usable mixing phrase |
+| 2 | 🟡 Yellow | Build | First buildup |
+| 3 | 🔴 Red | Drop 1 | First main drop |
+| 4 | 🔵 Blue | Breakdown | Breakdown or break |
+| 5 | 🟠 Orange | Build 2 | Second buildup |
+| 6 | 🔴 Red | Drop 2 | Second main drop |
+| 7 | 🟣 Purple | Mix Out | Outro or exit phrase |
+| 8 | ⚪ Gray | End | Last detected downbeat, not necessarily physical end |
+
+Not every track has all eight sections. Empty pads are intentional when the selector cannot find a suitable candidate.
+
+## Audio quality and safety
+
+VDJAutoQ does not re-encode MP3s. A 320 kbps source is not converted to a lower bitrate (and a lower-bitrate source is not upscaled).
+
+The writer changes Serato cue entries on a temporary copy. FFmpeg compares decoded audio hashes before and after writing. If they differ, the export is rejected. Original music and VirtualDJ database XML are not modified.
+
+Other metadata preservation depends on the upstream writer, and competing cue tags may remain. Export requires a filesystem that supports hard links for atomic, no-overwrite publication. Allow roughly the original library size in additional disk space, plus analysis caches and models.
+
+## Updating
+
+Install GitHub CLI (`gh`) and authenticate with `gh auth login` if needed.
+
+```bash
 autoq --check-update
 autoq --update
+```
+
+Stable installations normally receive stable versions only. Alpha, beta and RC installations automatically include pre-releases. Stable users can opt in:
+
+```bash
 autoq --update --pre
 ```
 
-Stable installations see stable releases only by default; installed alpha, beta or RC versions also see pre-releases. `--pre` opts in from stable. The updater never downgrades, only installs the matching published universal wheel into the current virtual environment using uv, and never updates AI engines or music. Private repositories require an authenticated GitHub account with access. No automatic background update checks. If the installation was made before updater support, reinstall the wrapper once from the merged source with `uv pip install --python "$HOME/VirtualDJ-AutoCue/.venv/bin/python" .`.
+The updater downloads a published wheel for VDJAutoQ into the existing virtual environment using uv. It does not downgrade, reinstall AI engines or modify music. It uses GitHub Releases from this repository; forks should configure their own trusted upstream in `src/vdjautoq/update.py`. Private repositories require authenticated access. There are no background update checks.
 
-### Maintainer release policy
+For installations older than the updater, reinstall once from the updated repository:
 
-Open a feature branch and pull request to `main` for every change. No release is needed for documentation-only or unreleased development changes; keep the package version unchanged. When ready to release, include a new, higher PEP 440 version in `pyproject.toml` and a changelog entry in the PR. Merging a version change triggers the release workflow, which tests and builds a wheel and source distribution, then publishes a matching GitHub tag/release. Alpha (`0.9.0a2`), beta (`0.9.0b1`) and RC (`0.9.0rc1`) publish as pre-releases; stable (`0.9.0`) publishes as a regular release. Use Actions → Automated Release → Run workflow on main to retry if necessary. Existing releases are never overwritten. Configure the main branch ruleset separately in GitHub Settings; require PRs and the `unit` status check, with no direct-push bypass. Automated tests cover the wrapper, not full audio inference.
+```bash
+uv pip install --python "$HOME/VirtualDJ-AutoCue/.venv/bin/python" .
+```
 
-For initial GitHub setup, branch protection, and versioning, see [MAINTAINERS.md](MAINTAINERS.md).
+## How it works
+
+| Component | Role |
+| --- | --- |
+| [Cue Fighter / CUE-DETR](https://github.com/monomadic/cue-fighter) | Pretrained cue position detection; Cue Fighter assigns heuristic labels. |
+| [All-In-One-Infer](https://github.com/openmirlab/all-in-one-infer) | Musical structure and section boundaries. |
+| [Beat This!](https://github.com/CPJKU/beat_this) | Beat and downbeat detection. |
+| VDJAutoQ | Combines predictions, assigns pad names and exports verified copies. |
+
+The final selector uses programmed rules rather than a separately trained classifier. The pretrained models do not learn from user corrections. Agreement between models does not guarantee musical correctness.
+
+## Troubleshooting
+
+| Problem | What to try |
+| --- | --- |
+| `autoq: command not found` | Add `~/.local/bin` to PATH. |
+| Missing dependency | Run `autoq --doctor` and check installation instructions. |
+| No new output files | Existing copies are skipped. Use a new output folder; check that your source contains MP3s. |
+| Incorrect or old hot cues | Import a fresh output path in VirtualDJ; verify the cue predictions. |
+| Analysis failed | Rerun with `--verbose` or inspect the log path printed with the error. |
+| No update found | Check your installed version, release channel, and GitHub access. |
+
+Diagnostic logs and JSON may contain local file paths. Review them before sharing publicly.
+
+## Contributing
+
+Contributions, bug reports and forks are welcome. Please include the VDJAutoQ version and relevant, redacted diagnostic output when reporting a bug. Do not upload copyrighted music, private databases, credentials, caches or model weights.
+
+Run offline tests from the repository root:
+
+```bash
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
+
+Development uses feature/fix branches and pull requests into protected `main`. Tests must pass before merging. A release-ready PR includes a new PEP 440 package version in `pyproject.toml` and an entry in [CHANGELOG.md](CHANGELOG.md). GitHub Actions builds packages, tags and publishes new versions; ordinary merges without a version change do not create a new release. Alpha, beta and RC versions publish as pre-releases. See [MAINTAINERS.md](MAINTAINERS.md) for setup, release policy and retries. CI tests the wrapper, not real audio inference or VirtualDJ import.
+
+## License
+
+VDJAutoQ wrapper code is provided under the [MIT license](LICENSE). Third-party tools and model weights have separate terms and are not bundled in this repository. Read [THIRD_PARTY.md](THIRD_PARTY.md) before using or redistributing them.
+
+**Current limitations:** MP3 only; Linux-focused; cue classification remains experimental. No claim of guaranteed cue accuracy or full cross-platform compatibility.
