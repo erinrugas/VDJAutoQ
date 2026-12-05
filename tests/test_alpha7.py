@@ -2,7 +2,7 @@ import hashlib
 import tempfile
 import unittest
 from pathlib import Path
-from vdjautoq.musical import meter_from_beats, classify
+from vdjautoq.musical import meter_from_beats, classify, phrase_evidence, repetition_similarity
 from vdjautoq.safety import publish
 
 def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -47,3 +47,16 @@ class Alpha7Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish(tmp,source,source,sha,digest,in_place=True)
             self.assertEqual(source.read_bytes(),b'changed')
+
+    def test_relative_phrase_support(self):
+        self.assertEqual(phrase_evidence({0:[],8:[],16:[]},0,8)['8'],2)
+        self.assertEqual(repetition_similarity([1,2,1,2,1,2,1,2],0,4),1)
+
+    def test_marker_presence_check(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from vdjautoq.safety import verify_markers
+        with patch('vdjautoq.safety.marker_frames',return_value=[]):
+            with self.assertRaises(ValueError): verify_markers('unused',[{}])
+        with patch('vdjautoq.safety.marker_frames',return_value=[SimpleNamespace(desc='Serato Markers2',data=b'payload')]):
+            self.assertTrue(verify_markers('unused',[{}]))
