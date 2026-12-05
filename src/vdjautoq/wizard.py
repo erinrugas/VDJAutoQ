@@ -184,8 +184,17 @@ def configure():
         'repair':("Attempt lossless Markers2 envelope repair on staged copies?",["No","Yes — reject unrecoverable tags"]),
         'mode':("Terminal output",["Normal","Verbose","Quiet"]),
     }
-    numbers={'threads':('CPU threads (1–16)',4,1,16),'limit':('Track limit (0 = all)',0,0,None),
-             'max_cues':('Maximum cues (1–16)',8,1,16),'batch':('Engine batch size (1–16)',1,1,16)}
+    # Keep the common selections short enough to fit a normal terminal.
+    # Arbitrary track counts remain available through a separate numeric input.
+    counts={
+        'limit':('How many tracks?',[(0,'All tracks'),(5,'5 tracks'),(10,'10 tracks'),(25,'25 tracks'),(50,'50 tracks'),(None,'Custom count')],0),
+        'max_cues':('Maximum cues per track',[(8,'8 cues (recommended)'),(4,'4 cues'),(12,'12 cues'),(16,'16 cues'),(None,'Custom count')],8),
+        'batch':('Engine batch size',[(1,'1 — one track at a time (recommended)'),(2,'2 tracks'),(4,'4 tracks'),(8,'8 tracks'),(16,'16 tracks'),(None,'Custom count')],1),
+    }
+    bounds={'threads':(1,16),'limit':(0,None),'max_cues':(1,16),'batch':(1,16)}
+    def typed_count(key,prompt,default):
+        low,high=bounds[key]
+        return number(prompt,answers.get(key,default),low,high)
     def make_args():
         a=answers
         args=[a['source'],'--profile',["autoq","native","structure","hybrid"][a['profile']]]
@@ -223,15 +232,22 @@ def configure():
             if value==len(options):
                 if index==0: return ['__back__']
                 index-=1; continue
-        elif key in numbers:
-            prompt,default,low,high=numbers[key]
-            while True:
-                raw=input(f"{prompt} [{answers.get(key,default)}] (b = back): ").strip()
-                if raw.lower()=='b': value=None; break
-                if not raw: value=answers.get(key,default); break
-                if raw.isdigit() and int(raw)>=low and (high is None or int(raw)<=high): value=int(raw); break
-                print('Invalid number.')
-            if value is None: index=max(0,index-1); continue
+        elif key=='threads':
+            if choose('CPU threads',['Enter CPU thread count','← Back'])==1:
+                index-=1; continue
+            value=typed_count(key,'CPU threads (1–16)',4)
+        elif key in counts:
+            prompt,choices,default=counts[key]
+            previous=answers.get(key,default)
+            selected=next((i for i,(value,_) in enumerate(choices) if value==previous),len(choices)-1)
+            options=[label for _,label in choices]+['← Back']
+            choice=choose(prompt,options,selected)
+            if choice==len(choices):
+                index-=1; continue
+            value=choices[choice][0]
+            if value is None:
+                if choose('Custom count',['Enter number','← Back'])==1: continue
+                value=typed_count(key,'Custom count',default)
         else:
             # A separate action avoids treating a legitimate directory named b as Back.
             if choose('Music folder' if key=='source' else 'Output folder',['Enter folder','← Back'])==1:
