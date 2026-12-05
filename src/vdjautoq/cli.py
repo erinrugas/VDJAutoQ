@@ -14,6 +14,7 @@ from .musical import classify
 from .transitions import measure_bands, improve
 from .arrangement import measure_arrangement, adapt
 from .groove import measure_rhythm, select_groove
+from .discovery import discover
 from .engine_batch import distinct_stem_batches
 
 HOME=Path.home()
@@ -331,6 +332,7 @@ def run_main(argv=None):
                             if digest(f)!=sha: raise ValueError('Source changed during rhythmic analysis')
                             save(rhythmfile,rhythm)
                         cues,evidence=select_groove(data['candidates'],structure,grid,arrangement['values'],rhythm['values'],cues,evidence)
+                        cues,evidence=discover(data['candidates'],structure,grid,arrangement['values'],rhythm['values'],bands['values'],cues,evidence)
                     except StopIteration:
                         pass
                     except Exception:
