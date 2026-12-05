@@ -17,7 +17,7 @@ A personal hobby project, currently in alpha. No subscription, manual model trai
 - Automatic MP3 hot cues using three pretrained music-analysis models.
 - Up to eight named, color-coded hot cues per track.
 - Batch processing with no software-imposed song limit.
-- Original filenames, relative folder structure and audio quality preserved.
+- Original filenames, relative folder structure and decoded audio quality preserved.
 - Separate output folder; existing output files are never overwritten.
 - Cached analysis, resumable processing and configurable CPU threads.
 - Simple terminal output, with verbose and quiet modes.
@@ -136,7 +136,7 @@ Source and output directories must not overlap. Press Ctrl+C to stop; rerun the 
 Default mode is designed for everyday use. Example (illustrative):
 
 ```text
-VDJAutoQ 0.9.0a4 | 2 MP3 files | 4 CPU threads
+VDJAutoQ 0.9.0a5 | 2 MP3 files | 4 CPU threads
 [1/2] Analyzing: Track A.mp3
 [1/2] Done: 6 cues | Audio verified | 24.1s
 [2/2] Analyzing: Track B.mp3
@@ -176,7 +176,7 @@ Most users can leave these unchanged. Command-line options override environment 
 | `--cue-fighter-dir PATH` | `AUTOQ_CUE_FIGHTER_DIR` | `~/cue-fighter` |
 | `--structure-cli PATH` | `AUTOQ_STRUCTURE_CLI` | `~/AutoCue-Structure/.venv/bin/all-in-one-infer` |
 
-The cache stores model predictions, downbeats, cue evidence and per-track `engine.log` files under the source file SHA-256. Logs are replaced on each analysis attempt. Compatible older v6 analysis caches may also be reused. Use a separate cache when evaluating different model versions.
+The cache stores model predictions, downbeats, per-bar bass measurements (`bass-v1.json`), cue evidence and per-track `engine.log` files under the source file SHA-256. Logs are replaced on each analysis attempt. Compatible older v6 analysis caches may also be reused. Use a separate cache when evaluating different model versions.
 
 ## Hot cue layout
 
@@ -233,7 +233,7 @@ uv pip install --python "$HOME/VirtualDJ-AutoCue/.venv/bin/python" .
 | [Beat This!](https://github.com/CPJKU/beat_this) | Beat and downbeat detection. |
 | VDJAutoQ | Combines predictions, assigns pad names and exports verified copies. |
 
-The final selector uses programmed rules rather than a separately trained classifier. The pretrained models do not learn from user corrections. Agreement between models does not guarantee musical correctness.
+The final selector uses programmed rules rather than a separately trained classifier. Alpha.5 adds structure-aware refinement: it can move a weak drop candidate to a nearby model-supported chorus boundary, use a corroborated bridge or break to distinguish two drop cycles, and rank competing drop candidates using per-bar bass measurements. A buildup inferred from a lower-energy entry is marked as inferred in the cached `evidence.json`. It retains the previous selector when supporting measurements are unavailable or weak. No new AI engine or user training is required. These refinements are experimental; agreement between models does not guarantee musical correctness. The pretrained models do not learn from user corrections.
 
 ## Troubleshooting
 
