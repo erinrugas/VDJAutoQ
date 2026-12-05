@@ -331,11 +331,13 @@ def run_main(argv=None):
                     dest.parent.mkdir(parents=True,exist_ok=True)
                     with tempfile.TemporaryDirectory(dir=dest.parent) as td:
                         tmp=Path(td)/f.name; shutil.copy2(f,tmp)
+                        original_noncue=safety.noncue_markers(tmp)
                         if a.repair_tags and safety.marker_frames(tmp):
                             safety.repair_markers(tmp,writer)
                         run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
                         safety.verify_markers(tmp,cues)
                         safety.verify_cues(writer,tmp,cues)
+                        safety.verify_noncue_markers(tmp,original_noncue)
                         if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
                         if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
                         safety.publish(tmp,dest,f,sha,digest,in_place=a.in_place,force=a.force,backup=a.backup)
