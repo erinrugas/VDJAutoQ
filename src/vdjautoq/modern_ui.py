@@ -139,11 +139,12 @@ def directory_input(question, example, expand, default=None, existing=False):
     console = Console()
     console.print(Text("◆ " + question, style="bold " + RED))
     console.print("  Tab: complete · Spaces, ~ and $HOME supported", style="dim")
-    value = PromptSession().prompt("  › ", default=default or "", placeholder=FormattedText([("class:placeholder", "e.g. " + example)]),
+    initial = default if default is not None else "$HOME/Music/"
+    value = PromptSession().prompt("  › ", default=initial, placeholder=FormattedText([("class:placeholder", "e.g. " + example)]),
                            completer=Directories(), complete_while_typing=False,
                            validator=PathValidator(), validate_while_typing=False,
                            style=Style.from_dict(PROMPT_STYLE))
-    return expand(value) or default
+    return expand(value)
 
 
 def review_configuration(rows, command, show_command=True):
