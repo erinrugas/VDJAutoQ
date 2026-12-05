@@ -9,10 +9,10 @@ def meter_from_beats(beats, grid):
     counts=[]
     for a,b in zip(grid,grid[1:]):
         n=bisect.bisect_left(beats,b-.07)-bisect.bisect_left(beats,a-.07)
-        if 2<=n<=12: counts.append(n)
+        counts.append(n)
     if len(counts)<4: return None
     n=statistics.mode(counts)
-    return n if counts.count(n)/len(counts)>=.75 else None
+    return n if 2<=n<=12 and counts.count(n)/len(counts)>=.75 else None
 
 def phrase_evidence(points, start, index):
     # Relative bar phase only: infer support from actual model boundaries.

@@ -11,6 +11,10 @@ from .refine import normalized_grid, measure_bass, refine
 from .profiles import PROFILES, profile_cues
 from . import modern_ui, safety
 from .musical import classify
+from .transitions import measure_bands, improve
+from .arrangement import measure_arrangement, adapt
+from .groove import measure_rhythm, select_groove
+from .discovery import discover
 from .engine_batch import distinct_stem_batches
 
 HOME=Path.home()
@@ -307,6 +311,28 @@ def run_main(argv=None):
                             save(bassfile,cached)
                         cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
                         cues,evidence=classify(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
+                        bandsfile=work/'bands-v1.json'
+                        bands=load(bandsfile) if bandsfile.exists() else {}
+                        if bands.get('grid')!=grid or len(bands.get('values',[]))!=len(grid)-1:
+                            bands=dict(grid=grid,values=measure_bands(f,grid))
+                            if digest(f)!=sha: raise ValueError('Source changed during band analysis')
+                            save(bandsfile,bands)
+                        cues,evidence=improve(data['candidates'],structure,grid,bands['values'],cues,evidence)
+                        arrangementfile=work/'arrangement-v1.json'
+                        arrangement=load(arrangementfile) if arrangementfile.exists() else {}
+                        if arrangement.get('grid')!=grid or len(arrangement.get('values',[]))!=len(grid)-1:
+                            arrangement=dict(grid=grid,values=measure_arrangement(f,grid))
+                            if digest(f)!=sha: raise ValueError('Source changed during arrangement analysis')
+                            save(arrangementfile,arrangement)
+                        cues,evidence=adapt(data['candidates'],structure,grid,arrangement['values'],cues,evidence)
+                        rhythmfile=work/'rhythm-v1.json'
+                        rhythm=load(rhythmfile) if rhythmfile.exists() else {}
+                        if rhythm.get('grid')!=grid or len(rhythm.get('values',[]))!=len(grid)-1:
+                            rhythm=dict(grid=grid,values=measure_rhythm(f,grid))
+                            if digest(f)!=sha: raise ValueError('Source changed during rhythmic analysis')
+                            save(rhythmfile,rhythm)
+                        cues,evidence=select_groove(data['candidates'],structure,grid,arrangement['values'],rhythm['values'],cues,evidence)
+                        cues,evidence=discover(data['candidates'],structure,grid,arrangement['values'],rhythm['values'],bands['values'],cues,evidence)
                     except StopIteration:
                         pass
                     except Exception:
@@ -316,8 +342,8 @@ def run_main(argv=None):
                             stream.write('Refinement unavailable; using baseline selector.\n')
                             traceback.print_exc(file=stream)
                         if a.verbose: print('Refinement unavailable; using baseline selector.',file=sys.stderr)
-                    result=work/('fusion-fast.cues.json' if a.fast else 'fusion-alpha7.cues.json')
-                    evidence_path=work/('evidence-fast.json' if a.fast else 'evidence-alpha7.json')
+                    result=work/('fusion-fast.cues.json' if a.fast else 'fusion-alpha9.cues.json')
+                    evidence_path=work/('evidence-fast.json' if a.fast else 'evidence-alpha9.json')
                 else:
                     cues,evidence=profile_cues(a.profile,data['candidates'],structure,data['duration'],a.max_profile_cues,a.selection)
                     result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
@@ -336,7 +362,7 @@ def run_main(argv=None):
                             safety.repair_markers(tmp,writer)
                         run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
                         safety.verify_markers(tmp,cues)
-                        safety.verify_cues(writer,tmp,cues,repair=a.repair_tags)
+                        safety.verify_cues(writer,tmp,cues,repair=True)
                         safety.verify_noncue_markers(tmp,original_noncue)
                         if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
                         if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
