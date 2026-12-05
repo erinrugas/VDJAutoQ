@@ -3,6 +3,7 @@
 ## 0.9.0-alpha.6
 
 - Add a gradient VDJAutoQ banner, arrow-key selection menus, descriptive options and example directory paths; remove the Interactive setup heading.
+- Support environment variables and optional outer quotes in folder prompts; explain that spaces need no quotes.
 - Retain numbered fallback for basic terminals and NO_COLOR.
 
 - Add interactive numbered terminal wizard and direct `--interactive` flag.
