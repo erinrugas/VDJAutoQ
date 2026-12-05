@@ -8,6 +8,7 @@ import termios
 import tty
 from pathlib import Path
 from . import __version__
+from .theme import ANSI_WHITE, ANSI_BLACK_BG, ANSI_RED, RESET, BANNER_COLORS
 
 def fancy():
     return (sys.stdin.isatty() and sys.stdout.isatty()
@@ -23,9 +24,9 @@ def banner():
             "╚██╗ ██╔╝██║  ██║██   ██║██╔══██║██║   ██║   ██║   ██║   ██║██║▄▄ ██║",
             " ╚████╔╝ ██████╔╝╚█████╔╝██║  ██║╚██████╔╝   ██║   ╚██████╔╝╚██████╔╝",
             "  ╚═══╝  ╚═════╝  ╚════╝ ╚═╝  ╚═╝ ╚═════╝    ╚═╝    ╚═════╝  ╚══▀▀═╝ "]
-        if shutil.get_terminal_size().columns >= max(map(len,lines)):
-            for line,color in zip(lines,[51,45,39,33,27,21]):
-                print(f"\033[38;5;{color}m{line}\033[0m")
+        if shutil.get_terminal_size().columns > max(map(len,lines)):
+            for line,color in zip(lines,BANNER_COLORS):
+                print(f"{ANSI_BLACK_BG}{color}{line}{RESET}")
         else:
             print("VDJAutoQ")
     else:
@@ -77,8 +78,8 @@ def choose(prompt, options, default=0):
             rows=["╭─ "+prompt+" "+"─"*max(0,width-len(prompt)-4)+"╮"]
             for i, option in enumerate(options):
                 mark="› ●" if i==current else "  ○"
-                color="\033[96m" if i==current else "\033[90m"
-                rows.append("│ "+color+mark+" "+option+"\033[0m"+" "*(width-len(option)-5)+"│")
+                color=ANSI_RED if i==current else ANSI_WHITE
+                rows.append("│ "+color+mark+" "+option+RESET+" "*(width-len(option)-5)+"│")
             rows+=["╰"+"─"*width+"╯",NAVIGATION_FOOTER]
             for row in rows: sys.stdout.write("\r\033[2K"+row+"\n")
             sys.stdout.flush()
@@ -89,7 +90,7 @@ def choose(prompt, options, default=0):
             elif key=="enter":
                 sys.stdout.write(f"\033[{count}A")
                 for _ in range(count): sys.stdout.write("\r\033[2K\n")
-                sys.stdout.write(f"\033[{count}A\r\033[2K\033[96m◆\033[0m {prompt}: {options[current]}\n")
+                sys.stdout.write(f"\033[{count}A\r\033[2K{ANSI_RED}◆{RESET} {prompt}: {options[current]}\n")
                 return current
     finally:
         termios.tcsetattr(fd,termios.TCSADRAIN,old)
