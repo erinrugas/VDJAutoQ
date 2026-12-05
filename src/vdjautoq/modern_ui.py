@@ -90,7 +90,7 @@ def select_option(question, options, default=0):
         Window(FormattedTextControl(render, show_cursor=False), height=len(options), dont_extend_height=True, always_hide_cursor=True),
         Window(height=1),
         Window(FormattedTextControl("  ↑/↓ Select · Enter Confirm · Ctrl+C Cancel"), height=1, dont_extend_height=True),
-    ], dont_extend_height=True)
+    ], height=len(options)+4)
     app = Application(layout=Layout(root), key_bindings=keys, full_screen=False,
                       erase_when_done=True, style=Style.from_dict({}), include_default_pygments_style=False)
     index = app.run()
