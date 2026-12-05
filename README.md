@@ -293,3 +293,28 @@ Development uses feature/fix branches and pull requests into protected `main`. T
 VDJAutoQ wrapper code is provided under the [MIT license](LICENSE). Third-party tools and model weights have separate terms and are not bundled in this repository. Read [THIRD_PARTY.md](THIRD_PARTY.md) before using or redistributing them.
 
 **Current limitations:** MP3 only; Linux-focused; cue classification remains experimental. No claim of guaranteed cue accuracy or full cross-platform compatibility.
+
+
+## Alpha.7 experimental options
+
+| Option | Behavior |
+| --- | --- |
+| `--in-place` | Stage and verify a replacement, retaining a mandatory adjacent `.mp3.autoq.bak` backup. Close DJ software first. Existing backups block reprocessing. |
+| `--backup` | Explicit acknowledgement of mandatory in-place backup; not needed for copies. |
+| `--overwrite-cues` | Permit replacing existing Serato marker data. Otherwise tagged tracks are skipped. |
+| `--force` | Replace existing separate exports; requires overwrite permission. Does not bypass in-place backup protection. |
+| `--repair-tags` | Remove Serato marker GEOB frames from a staged copy before writing; requires overwrite permission. Existing marker data will be lost in the result. |
+| `--fast` | Baseline cue selection without additional bass refinement; still runs required pretrained engines. |
+| `--accurate` | Default experimental musical refinement, including relative phrase and bass repetition evidence. |
+| `--device cpu / auto` | CPU backend; auto currently uses CPU. |
+| `--install-ui` | Install lightweight UI and metadata dependencies in the existing venv. Required once after upgrading from alpha.6 if missing. |
+
+Try separate copies first. In-place example (only use on expendable test files initially):
+
+```bash
+autoq "$HOME/Music/Test Copies" --in-place --backup
+```
+
+Backups are not automatically deleted. To restore, close your DJ software and copy the verified backup over the corresponding MP3 after retaining any newer version you want. VirtualDJ may retain previously imported cues in its own database; AutoQ does not change that database.
+
+The writer checks for a nonempty Markers2 payload and identical decoded audio before publication. This is not a semantic cue readback or proof of VirtualDJ import. Relative phrase and repetition evidence are heuristic, not a new trained model. GPU inference, persistent external model sessions and cross-distro live installation remain unverified or unsupported. The installer provides distro-specific prerequisite guidance, not automatic privileged package installation.
