@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 from .theme import RED, WHITE, PROMPT_STYLE
 
-UI_PACKAGES = ("prompt-toolkit>=3.0.48,<4", "rich>=13.9,<15")
+UI_PACKAGES = ("prompt-toolkit>=3.0.48,<4", "rich>=13.9,<15", "mutagen>=1.47,<2")
 
 
 def available():
