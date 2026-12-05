@@ -35,3 +35,20 @@ class IntegrationTests(unittest.TestCase):
                 self.assertIn('Detected package manager: '+manager,run.stdout)
                 self.assertIn(run.returncode,(0,1))
                 self.assertFalse((Path(td)/'beat').exists())
+
+    def test_custom_install_exports_are_separate_executable_commands(self):
+        root=Path(__file__).resolve().parents[1]
+        script=(root/'install.sh').read_text()
+        block=script.split('if [[ -n "$install_dir" ]]; then')[-1].split('\nfi')[0]
+        with tempfile.TemporaryDirectory(prefix='autoq custom ') as td:
+            cue=str(Path(td)/'cue-fighter')
+            structure=str(Path(td)/'structure/.venv')
+            env=dict(os.environ,cue=cue,structure=structure)
+            output=subprocess.check_output(['bash','-eu','-c',block],env=env,text=True)
+            lines=output.splitlines()
+            self.assertEqual(len(lines),3)
+            self.assertTrue(lines[1].startswith('export AUTOQ_CUE_FIGHTER_DIR='))
+            self.assertTrue(lines[2].startswith('export AUTOQ_STRUCTURE_CLI='))
+            commands='\n'.join(lines[1:])+'\nprintf "%s\\n" "$AUTOQ_CUE_FIGHTER_DIR" "$AUTOQ_STRUCTURE_CLI"'
+            actual=subprocess.check_output(['bash','-eu','-c',commands],text=True).splitlines()
+            self.assertEqual(actual,[cue,structure+'/bin/all-in-one-infer'])
