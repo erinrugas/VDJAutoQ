@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Experimental AutoCue v0.9: local MP3 copies, conservative model fusion.
-No training, no XML writes. Existing output files are never overwritten.
+No training, no XML writes. Separate output copies are the default.
 """
 import argparse, hashlib, json, os, shutil, statistics, subprocess, tempfile, sys, importlib.util
 from pathlib import Path
@@ -133,7 +133,7 @@ def run_main(argv=None):
     speed.add_argument('--fast',action='store_true',help='Use baseline selection without extra bass refinement')
     speed.add_argument('--accurate',action='store_true',help='Use experimental whole-song musical classification (default)')
     p.add_argument('--device',choices=('auto','cpu','cuda'),default='cpu',help='Beat This device; external engines remain CPU-managed')
-    p.add_argument('--batch-size',type=int,choices=range(1,17),default=1,metavar='N',help='Opt-in CUE-DETR model reuse for up to N uncached tracks per invocation (default 1)')
+    p.add_argument('--batch-size',type=int,choices=range(1,17),default=1,metavar='N',help='Opt-in CUE-DETR and All-In-One multi-track processing for up to N uncached tracks per invocation (default 1)')
     a=p.parse_args(argv)
     if a.install_ui:
         if a.source is not None or a.update or a.check_update or a.doctor or a.interactive:
@@ -196,15 +196,15 @@ def run_main(argv=None):
     # Default remains one song at a time; batch mode amortizes detector startup.
     prefetched={}
     if a.batch_size>1 and not a.in_place and not a.force:
-        pending=[]
+        pending=[]; structure_pending=[]
         for f in files:
             dest=out/f.relative_to(src)
             if not a.preview and (dest.exists() or dest.is_symlink()): continue
             try:
                 if not a.preview and not a.overwrite_cues and safety.marker_frames(f): continue
                 sha=digest(f); work=cache/sha
-                if (work/'analysis.json').exists(): continue
-                pending.append(f)
+                if not (work/'structure.json').exists(): structure_pending.append(f)
+                if not (work/'analysis.json').exists(): pending.append(f)
             except Exception: continue
         for batch in distinct_stem_batches(pending,a.batch_size):
             cache.mkdir(parents=True,exist_ok=True)
@@ -221,6 +221,24 @@ def run_main(argv=None):
                                 prefetched[f]=(hashes[f],load(result)['cues'])
             except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
                 if not a.quiet: print('Batch prefetch failed; retrying tracks individually.',flush=True)
+        for batch in distinct_stem_batches(structure_pending,a.batch_size):
+            cache.mkdir(parents=True,exist_ok=True)
+            try:
+                with tempfile.TemporaryDirectory(dir=cache) as td:
+                    hashes={f:digest(f) for f in batch}
+                    if not a.quiet: print(f'Prefetching All-In-One structure for {len(batch)} tracks',flush=True)
+                    run_engine([str(aio),*[str(f) for f in batch],'--device','cpu','--out-dir',td],cwd=td,log=cache/'batch-structure.log',verbose=a.verbose)
+                    for f in batch:
+                        result=Path(td)/(f.stem+'.json')
+                        if not result.is_file() or digest(f)!=hashes[f]: continue
+                        data=load(result)
+                        if 'segments' not in data or 'downbeats' not in data: continue
+                        # Upstream JSON includes the source path; do not infer association from stem alone.
+                        if not data.get('path') or Path(data['path']).resolve()!=f.resolve(): continue
+                        work=cache/hashes[f]; work.mkdir(parents=True,exist_ok=True)
+                        save(work/'structure.json',data)
+            except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
+                if not a.quiet: print('Structure prefetch failed; retrying tracks individually.',flush=True)
     for i,f in enumerate(files,1):
         log=None; track_start=time.monotonic(); prefix=f'[{i}/{len(files)}]'
         try:
