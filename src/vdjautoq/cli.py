@@ -176,6 +176,7 @@ def run_main(argv=None):
     if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile+' - '+a.selection if a.profile!='autoq' else ''))
     if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
     src=a.source.expanduser().resolve(); out=src if a.in_place else a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
+    if cache==src or cache.is_relative_to(src) or (not a.in_place and (cache==out or cache.is_relative_to(out))): p.error('Cache must be outside music and output folders')
     if not src.is_dir() or a.limit<0 or not 1<=a.threads<=16 or (not a.in_place and (out==src or out.is_relative_to(src) or src.is_relative_to(out))): p.error('Use separate, non-overlapping source and output directories; limit >= 0')
     if not shutil.which('ffmpeg'): p.error('ffmpeg not found')
     for x in (uv,writer,aio):
@@ -260,6 +261,7 @@ def run_main(argv=None):
                             if model is None: model=File2Beats(checkpoint_path='final0',device=beat_device,dbn=False)
                             _,down=model(str(f))
                     data=dict(schema=1,sha256=sha,beat_device=beat_device,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
+                if digest(f)!=sha: raise ValueError('Source changed during analysis; cache not saved')
                 save(analysis,data)
             if not structurefile.exists():
                 with tempfile.TemporaryDirectory(dir=work) as td:
@@ -269,6 +271,7 @@ def run_main(argv=None):
                         d=load(j)
                         if 'segments' in d and 'downbeats' in d: results.append(d)
                     if len(results)!=1: raise ValueError('Expected exactly one structure JSON')
+                    if digest(f)!=sha: raise ValueError('Source changed during structure analysis; cache not saved')
                     save(structurefile,results[0])
             structure=load(structurefile)
             if a.profile == 'autoq':
@@ -280,6 +283,7 @@ def run_main(argv=None):
                     cached=load(bassfile) if bassfile.exists() else {}
                     if cached.get('grid')!=grid or len(cached.get('values',[]))!=len(grid)-1:
                         cached=dict(grid=grid,values=measure_bass(f,grid))
+                        if digest(f)!=sha: raise ValueError('Source changed during bass analysis; cache not saved')
                         save(bassfile,cached)
                     cues,evidence=refine(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
                     cues,evidence=classify(data['candidates'],structure,grid,data['duration'],cached['values'],cues,evidence)
@@ -299,6 +303,7 @@ def run_main(argv=None):
                 result,evidence_path=profile_report_paths(work,a.profile,a.selection,a.max_profile_cues)
                 if evidence['truncated'] and not a.quiet:
                     print(f"{prefix} Exporting {len(cues)} of {evidence['candidate_count']} candidates; full list: {evidence_path}",flush=True)
+            if digest(f)!=sha: raise ValueError('Source changed during analysis; result rejected')
             save(result,dict(meta=dict(source=str(f),version=__version__,profile=a.profile),cues=cues)); save(evidence_path,evidence)
             if a.verbose: print([(c['label'],c['ms']) for c in cues],flush=True)
             if not a.preview:
