@@ -85,3 +85,23 @@ class DiscoveryTests(unittest.TestCase):
         baseline=[cue(1,0),cue(8,40)]
         _,why=discover([],{},grid,[feat(0,1.)]*40,[beat(0,1.)]*40,[[1.]*3]*40,baseline,{})
         self.assertTrue(all(c['rejections'] for c in why['_discovery']['candidates']))
+
+    def test_continuous_groove_phrase_cycle_without_quiet_break(self):
+        grid=list(range(0,114,2))
+        kinds=[0]*8+[1]*16+[2]*16+[1]*16
+        f=[feat(k,1.) for k in kinds]
+        rhythm=[beat(k,1.) for k in kinds]
+        structure=dict(segments=[dict(start=i*2,label=l) for i,l in ((0,'intro'),(8,'chorus'),(24,'verse'),(40,'chorus'),(48,'verse'))])
+        base=[cue(1,0),cue(3,40),cue(8,56)]
+        result,why=discover([],structure,grid,f,rhythm,[[1.]*3]*56,base,{})
+        slots={c['index']+1:c['ms'] for c in result}
+        self.assertEqual(slots[3],16000)
+        self.assertEqual(slots[6],80000)
+        self.assertNotIn(4,slots)
+
+    def test_flat_repeated_chorus_labels_do_not_create_cycle(self):
+        grid=list(range(0,114,2))
+        base=[cue(1,0),cue(3,40),cue(8,56)]
+        structure=dict(segments=[dict(start=i*2,label='chorus') for i in (8,24,40)])
+        result,_=discover([],structure,grid,[feat(0,1.)]*56,[beat(0,1.)]*56,[[1.]*3]*56,base,{})
+        self.assertEqual(result,base)
