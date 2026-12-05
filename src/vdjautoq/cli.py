@@ -86,6 +86,7 @@ def select(raw, structure, grid, duration):
 
 def run_engine(command, *, cwd, log, verbose=False):
     """Keep child output in a per-track log unless verbose is requested."""
+    begin=time.monotonic()
     with log.open('a', encoding='utf-8') as stream:
         stream.write(f'\nEngine: {command[0]}\n')
         stream.flush()
@@ -93,6 +94,7 @@ def run_engine(command, *, cwd, log, verbose=False):
             subprocess.run(command, cwd=cwd, check=True)
         else:
             subprocess.run(command, cwd=cwd, check=True, stdout=stream, stderr=subprocess.STDOUT)
+        stream.write(f'Engine elapsed: {time.monotonic()-begin:.2f}s\n')
 
 def main():
     try:
@@ -158,8 +160,9 @@ def run_main(argv=None):
     if a.in_place and (a.output is not None or a.preview): p.error('--in-place conflicts with --output and --preview')
     if a.backup and not a.in_place: p.error('--backup requires --in-place')
     if (a.force or a.repair_tags) and not a.overwrite_cues: p.error('--force and --repair-tags require --overwrite-cues')
-    if a.in_place or a.force or a.repair_tags or a.overwrite_cues:
-        if importlib.util.find_spec('mutagen') is None: p.error('Metadata safety requires mutagen; run autoq --install-ui')
+    if not a.preview and importlib.util.find_spec('mutagen') is None:
+        p.error('Metadata safety requires mutagen; run autoq --install-ui')
+    if a.device=='auto' and not a.quiet: print('Device auto: using supported CPU backend',flush=True)
     if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued'+(' - '+a.profile+' - '+a.selection if a.profile!='autoq' else ''))
     if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
     src=a.source.expanduser().resolve(); out=src if a.in_place else a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
@@ -170,7 +173,7 @@ def run_main(argv=None):
     os.environ.update(OMP_NUM_THREADS=str(a.threads),MKL_NUM_THREADS=str(a.threads),OPENBLAS_NUM_THREADS=str(a.threads))
     import torch, soundfile as sf
     from beat_this.inference import File2Beats
-    torch.set_num_threads(a.threads); model=None
+    torch.set_num_threads(a.threads); torch.set_num_interop_threads(1); model=None
     files=sorted(f for f in src.rglob('*') if f.is_file() and not f.is_symlink() and not f.name.startswith('._') and f.suffix.lower()=='.mp3' and f.resolve().is_relative_to(src)); files=files[:a.limit] if a.limit else files
     started=time.monotonic(); ok=skip=fail=0; failures=[]
     if not a.quiet: print(f'VDJAutoQ {__version__} | {len(files)} MP3 files | {a.threads} CPU threads'+(' | Preview' if a.preview else ''),flush=True)
@@ -187,7 +190,7 @@ def run_main(argv=None):
                 skip+=1
                 if not a.quiet: print(f'{prefix} Skipped: {f.name} (backup exists)',flush=True)
                 continue
-            if not a.preview and (a.in_place or a.force or a.repair_tags or a.overwrite_cues) and not a.overwrite_cues and safety.marker_frames(f):
+            if not a.preview and not a.overwrite_cues and safety.marker_frames(f):
                 skip+=1
                 if not a.quiet: print(f'{prefix} Skipped: {f.name} (existing Serato cues)',flush=True)
                 continue
@@ -253,12 +256,14 @@ def run_main(argv=None):
             save(result,dict(meta=dict(source=str(f),version=__version__,profile=a.profile),cues=cues)); save(evidence_path,evidence)
             if a.verbose: print([(c['label'],c['ms']) for c in cues],flush=True)
             if not a.preview:
+                if not cues: raise ValueError('No cues to export')
                 dest.parent.mkdir(parents=True,exist_ok=True)
                 with tempfile.TemporaryDirectory(dir=dest.parent) as td:
                     tmp=Path(td)/f.name; shutil.copy2(f,tmp)
                     if a.repair_tags and safety.marker_frames(tmp):
                         safety.repair_markers(tmp)
                     run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
+                    safety.verify_markers(tmp,cues)
                     if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
                     if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
                     safety.publish(tmp,dest,f,sha,digest,in_place=a.in_place,force=a.force,backup=a.backup)
