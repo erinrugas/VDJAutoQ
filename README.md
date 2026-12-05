@@ -303,7 +303,7 @@ VDJAutoQ wrapper code is provided under the [MIT license](LICENSE). Third-party 
 | `--backup` | Explicit acknowledgement of mandatory in-place backup; not needed for copies. |
 | `--overwrite-cues` | Permit replacing existing Serato marker data. Otherwise tagged tracks are skipped. |
 | `--force` | Replace existing separate exports; requires overwrite permission. Does not bypass in-place backup protection. |
-| `--repair-tags` | Remove Serato marker GEOB frames from a staged copy before writing; requires overwrite permission. Existing marker data will be lost in the result. |
+| `--repair-tags` | Normalize recoverable Markers2 base64 padding or terminator on a staged copy; requires overwrite permission. Unrecoverable tags are rejected, not discarded. |
 | `--fast` | Baseline cue selection without additional bass refinement; still runs required pretrained engines. |
 | `--accurate` | Default experimental musical refinement, including relative phrase and bass repetition evidence. |
 | `--device cpu / auto / cuda` | Beat This device. CPU is default; auto detects CUDA/ROCm availability. External engines use independent device settings. |
