@@ -1,0 +1,88 @@
+name: Automated Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pyproject.toml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install build packaging
+      - name: Derive release tag from package version
+        id: version
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          from packaging.version import Version
+          with open('pyproject.toml','rb') as f:
+              raw = tomllib.load(f)['project']['version']
+          v = Version(raw)
+          if str(v) != raw or len(v.release) != 3 or v.epoch or v.post is not None or v.dev is not None or v.local:
+              raise SystemExit('Use X.Y.Z, X.Y.ZaN, X.Y.ZbN or X.Y.ZrcN')
+          tag = f'v{v.major}.{v.minor}.{v.micro}'
+          if v.pre:
+              stage, n = v.pre
+              tag += f'-'+{'a':'alpha','b':'beta','rc':'rc'}[stage]+f'.{n}'
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              print(f'tag={tag}',file=f)
+          PY
+      - run: PYTHONPATH=src python -m unittest discover -s tests -v
+      - run: python -m build
+      - run: python -m pip install --no-deps dist/*.whl
+      - run: autoq --help && autoq --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release-${{ needs.build.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: distributions
+          path: dist
+      - name: Publish immutable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')
+          if grep -Fxq "$TAG" <<< "$releases"; then
+            echo "Release $TAG already exists; skipping. Bump version for another release."
+            exit 0
+          fi
+          # Existing tags must resolve to this exact commit; never move a tag.
+          remote=$(git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+          if [[ -n "$remote" ]]; then
+            actual=$(awk '/\^\{\}$/ {print $1}' <<< "$remote")
+            if [[ -z "$actual" ]]; then actual=$(awk 'NR==1 {print $1}' <<< "$remote"); fi
+            [[ "$actual" == "$GITHUB_SHA" ]] || { echo "Tag $TAG points elsewhere"; exit 1; }
+          fi
+          args=()
+          if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --generate-notes --title "VDJAutoQ $TAG" "${args[@]}"

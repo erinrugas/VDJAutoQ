@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Experimental AutoCue v0.9: local MP3 copies, conservative model fusion.
+No training, no XML writes. Existing output files are never overwritten.
+"""
+import argparse, hashlib, json, os, shutil, statistics, subprocess, tempfile, sys, importlib.util
+from pathlib import Path
+from . import __version__
+
+HOME=Path.home()
+NAMES=['Mix In','Build','Drop 1','Breakdown','Build 2','Drop 2','Mix Out','End']
+COLORS=['00FF00','FFFF00','FF0000','3388FF','FFA500','FF0000','A855F7','9CA3AF']
+def load(p): return json.loads(p.read_text(encoding='utf-8'))
+def save(p,d):
+    tmp=p.with_suffix('.tmp'); tmp.write_text(json.dumps(d,indent=2),encoding='utf-8'); tmp.replace(p)
+def digest(p):
+    with p.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
+def pcm_hash(p):
+    return subprocess.check_output(['ffmpeg','-nostdin','-v','error','-i',str(p),'-map','0:a:0','-threads','1','-c:a','pcm_s32le','-f','hash','-hash','sha256','-'],text=True).strip()
+def nearest(t,grid): return min(grid,key=lambda x:abs(x-t))
+
+def select(raw, structure, grid, duration):
+    grid=sorted(set(float(t) for t in grid if 0<=float(t)<duration))
+    if len(grid)<4: raise ValueError('Insufficient downbeats')
+    bar=statistics.median(b-a for a,b in zip(grid,grid[1:])); tol=min(.5,bar/4)
+    segments=[s for s in structure['segments'] if s['end']-s['start']>=.1]
+    boundaries=[(float(s['start']),s['label'].lower()) for s in segments]
+    candidates=[]
+    for c in raw:
+        t=float(c['ms'])/1000; label=c['label'].upper(); g=nearest(t,grid)
+        if not 0<=t<duration: continue
+        # Do not move a model cue by a full beat or bar. Discard ambiguous alignment.
+        if abs(g-t)>tol: continue
+        b,bl=min(boundaries,key=lambda x:abs(x[0]-t),default=(float('inf'),''))
+        candidates.append(dict(t=g,label=label,raw=t,section=bl,gap=abs(b-t),agree=abs(b-t)<=.15))
+    candidates.sort(key=lambda c:c['t']); slots={}; evidence={}
+    def put(slot,t,why):
+        if 0<=t<duration and all(abs(t-v)>.06 for v in slots.values()): slots[slot]=t; evidence[slot]=why
+    def choose(items):
+        # Favor independent boundary support, then earliest eligible DJ prediction.
+        return min(items,key=lambda c:(not c['agree'],c['t']),default=None)
+    def add(slot,c):
+        if c: put(slot,c['t'],f"CUE-DETR {c['label']} {c['raw']:.3f}s; nearest structure {c['section']} gap {c['gap']:.3f}s")
+    intro=next((c for c in candidates if c['label']=='INTRO' and c['t']<=bar*4),None)
+    put(1,intro['t'] if intro else grid[0],'CUE-DETR intro or first detected downbeat')
+    outro_start=min((t for t,l in boundaries if l=='outro' and t>duration*.5),default=duration)
+    drops=[c for c in candidates if c['label']=='DROP' and slots[1]+bar<=c['t']<min(duration-bar*4,outro_start-.15)]
+    # First chronological usable drop, not a much later drop just because models agree.
+    d1=next(iter(drops),None); add(3,d1)
+    if d1:
+        builds=[c for c in candidates if c['label']=='BUILD' and slots[1]<c['t']<d1['t']]
+        add(2,choose(builds))
+        # A second drop requires an intervening explicit break or build, not just another chorus.
+        later=[c for c in drops if c['t']>=d1['t']+bar*4 and any(d1['t']<b['t']<c['t'] and b['label'] in ('BREAK','BREAKDOWN','BUILD') for b in candidates)]
+        d2=choose(later); add(6,d2)
+        if d2:
+            br=choose([c for c in candidates if c['label'] in ('BREAK','BREAKDOWN') and d1['t']<c['t']<d2['t']]); add(4,br)
+            add(5,choose([c for c in candidates if c['label']=='BUILD' and (br['t'] if br else d1['t'])<c['t']<d2['t']]))
+    last=max(slots.values()); end=grid[-1]
+    # Outro is a structural cue, not automatically a drop or build.
+    outs=[nearest(t,grid) for t,l in boundaries if l=='outro' and t>last and end-t>=bar*4]
+    if outs: put(7,outs[0],'All-In-One outro, aligned to Beat This downbeat')
+    else: add(7,choose([c for c in candidates if c['label']=='OUTRO' and last<c['t']<=end-bar*4]))
+    put(8,end,'Last detected downbeat (not physical EOF)')
+    return [dict(index=i-1,ms=round(t*1000),label=NAMES[i-1],color=COLORS[i-1]) for i,t in sorted(slots.items())],evidence
+
+def main():
+    p=argparse.ArgumentParser(prog='autoq',description=__doc__)
+    p.add_argument('source',type=Path,nargs='?'); p.add_argument('--output',type=Path)
+    p.add_argument('--limit',type=int,default=0,help='0 = unlimited (default)'); p.add_argument('--threads',type=int,default=4)
+    p.add_argument('--preview',action='store_true'); p.add_argument('--version',action='version',version=f'VDJAutoQ {__version__}'); p.add_argument('--doctor',action='store_true')
+    p.add_argument('--cue-fighter-dir',type=Path,default=Path(os.getenv('AUTOQ_CUE_FIGHTER_DIR',str(HOME/'cue-fighter'))))
+    p.add_argument('--structure-cli',type=Path,default=Path(os.getenv('AUTOQ_STRUCTURE_CLI',str(HOME/'AutoCue-Structure/.venv/bin/all-in-one-infer'))))
+    p.add_argument('--cache-dir',type=Path,default=Path(os.getenv('AUTOQ_CACHE_DIR',str(HOME/'AutoCue-V9-Cache'))))
+    updates=p.add_mutually_exclusive_group()
+    updates.add_argument('--update',action='store_true',help='Install a newer published VDJAutoQ wheel')
+    updates.add_argument('--check-update',action='store_true',help='Check for a newer version without installing')
+    p.add_argument('--pre',action='store_true',help='Include pre-releases when checking or updating')
+    a=p.parse_args()
+    if a.update or a.check_update:
+        if a.source is not None or a.doctor: p.error('Use update commands separately from analysis or --doctor')
+        from .update import run_update
+        return run_update(__version__,check_only=a.check_update,include_pre=a.pre)
+    if a.pre: p.error('--pre requires --update or --check-update')
+    root=a.cue_fighter_dir.expanduser().resolve(); aio=a.structure_cli.expanduser(); uv=shutil.which('uv') or str(HOME/'.local/bin/uv'); writer=root/'target/release/cue-fighter'
+    checks={'FFmpeg':bool(shutil.which('ffmpeg')),'uv':os.access(uv,os.X_OK),'Cue Fighter detector':(root/'detect_cues.py').is_file(),'Cue Fighter writer':os.access(writer,os.X_OK),'All-In-One CLI':os.access(aio,os.X_OK),'Beat This':importlib.util.find_spec('beat_this') is not None,'PyTorch':importlib.util.find_spec('torch') is not None,'SoundFile':importlib.util.find_spec('soundfile') is not None}
+    if a.doctor:
+        for name,ok in checks.items(): print(f'{"OK" if ok else "MISSING"}: {name}')
+        return int(not all(checks.values()))
+    if a.source is None: p.error('source folder required (or use --doctor)')
+    if a.output is None: a.output=a.source.expanduser().resolve().with_name(a.source.expanduser().resolve().name+' - AutoCued')
+    if not all(checks.values()): p.error('Missing dependencies: '+', '.join(k for k,v in checks.items() if not v)+'; run autoq --doctor')
+    src=a.source.expanduser().resolve(); out=a.output.expanduser().resolve(); cache=a.cache_dir.expanduser().resolve(); old=HOME/'AutoCue-Hybrid-Preview'
+    if not src.is_dir() or a.limit<0 or not 1<=a.threads<=16 or out==src or out.is_relative_to(src) or src.is_relative_to(out): p.error('Use separate, non-overlapping source and output directories; limit >= 0')
+    if not shutil.which('ffmpeg'): p.error('ffmpeg not found')
+    for x in (uv,writer,aio):
+        if not x.is_file(): p.error(f'Missing executable: {x}')
+    os.environ.update(OMP_NUM_THREADS=str(a.threads),MKL_NUM_THREADS=str(a.threads),OPENBLAS_NUM_THREADS=str(a.threads))
+    import torch, soundfile as sf
+    from beat_this.inference import File2Beats
+    torch.set_num_threads(a.threads); model=None
+    files=sorted(f for f in src.rglob('*') if f.is_file() and not f.is_symlink() and f.suffix.lower()=='.mp3' and f.resolve().is_relative_to(src)); files=files[:a.limit] if a.limit else files
+    print(f'{len(files)} MP3 files selected',flush=True); ok=skip=fail=0
+    if not files: print('No MP3 files found'); return 1
+    for f in files:
+        try:
+            dest=out/f.relative_to(src)
+            if not a.preview and (dest.exists() or dest.is_symlink()): print('SKIP existing:',dest,flush=True); skip+=1; continue
+            if not dest.resolve().is_relative_to(out): raise ValueError('Unsafe destination path')
+            print('Analyzing:',f.name,flush=True); sha=digest(f); key=hashlib.sha256(str(f).encode()).hexdigest()[:12]; work=cache/sha; work.mkdir(parents=True,exist_ok=True)
+            analysis=work/'analysis.json'; structurefile=work/'structure.json'; data=load(analysis) if analysis.exists() else {}
+            if data.get('sha256')!=sha or data.get('schema')!=1:
+                prior=old/key/'v6-analysis.json'; data=load(prior) if prior.exists() else {}
+                if data.get('sha256')!=sha or data.get('schema')!=1:
+                    with tempfile.TemporaryDirectory(dir=work) as td:
+                        subprocess.run([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,check=True)
+                        raw=load(Path(td)/(f.stem+'.cues.json'))['cues']
+                    if model is None: model=File2Beats(checkpoint_path='final0',device='cpu',dbn=False)
+                    _,down=model(str(f)); data=dict(schema=1,sha256=sha,duration=sf.info(str(f)).duration,downbeats=[float(t) for t in down],candidates=raw)
+                save(analysis,data)
+            if not structurefile.exists():
+                with tempfile.TemporaryDirectory(dir=work) as td:
+                    subprocess.run([str(aio),str(f),'--device','cpu','--out-dir',td],cwd=work,check=True)
+                    results=[]
+                    for j in Path(td).rglob('*.json'):
+                        d=load(j)
+                        if 'segments' in d and 'downbeats' in d: results.append(d)
+                    if len(results)!=1: raise ValueError('Expected exactly one structure JSON')
+                    save(structurefile,results[0])
+            structure=load(structurefile); cues,evidence=select(data['candidates'],structure,data['downbeats'],data['duration']); result=work/'fusion.cues.json'
+            save(result,dict(meta=dict(source=str(f),version='0.9-experimental'),cues=cues)); save(work/'evidence.json',evidence)
+            print([(c['label'],c['ms']) for c in cues],flush=True)
+            if not a.preview:
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=dest.parent) as td:
+                    tmp=Path(td)/f.name; shutil.copy2(f,tmp)
+                    subprocess.run([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,check=True)
+                    if pcm_hash(f)!=pcm_hash(tmp): raise ValueError('Decoded audio differs; output rejected')
+                    if digest(f)!=sha: raise ValueError('Source changed during processing; output rejected')
+                    os.link(tmp,dest) # atomic no-overwrite publication on same filesystem
+                print('Verified identical decoded audio:',dest,flush=True)
+            ok+=1
+        except Exception as e: fail+=1; print('FAILED:',f,e,flush=True)
+    print(f'{ok} successful, {skip} skipped, {fail} failed. Output: {out}; analysis: {cache}',flush=True); return int(bool(fail))
+if __name__=='__main__': raise SystemExit(main())
