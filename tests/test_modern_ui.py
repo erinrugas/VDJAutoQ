@@ -25,7 +25,7 @@ class ModernUITests(unittest.TestCase):
         with patch.object(modern_ui.sys, "prefix", "/venv"), patch.object(modern_ui.sys, "base_prefix", "/usr"), patch.object(modern_ui.shutil, "which", return_value="/bin/uv"), patch.object(modern_ui.subprocess, "run") as run:
             self.assertEqual(modern_ui.install_ui(), 0)
             command = run.call_args.args[0]
-            self.assertEqual(command[-2:], list(modern_ui.UI_PACKAGES))
+            self.assertEqual(command[-len(modern_ui.UI_PACKAGES):], list(modern_ui.UI_PACKAGES))
             self.assertNotIn("--upgrade", command)
 
     def test_concise_error(self):
