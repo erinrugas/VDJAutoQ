@@ -11,6 +11,7 @@ from .refine import normalized_grid, measure_bass, refine
 from .profiles import PROFILES, profile_cues
 from . import modern_ui, safety
 from .musical import classify
+from .engine_batch import distinct_stem_batches
 
 HOME=Path.home()
 NAMES=['Mix In','Build','Drop 1','Breakdown','Build 2','Drop 2','Mix Out','End']
@@ -132,6 +133,7 @@ def run_main(argv=None):
     speed.add_argument('--fast',action='store_true',help='Use baseline selection without extra bass refinement')
     speed.add_argument('--accurate',action='store_true',help='Use experimental whole-song musical classification (default)')
     p.add_argument('--device',choices=('auto','cpu','cuda'),default='cpu',help='Beat This device; external engines remain CPU-managed')
+    p.add_argument('--batch-size',type=int,choices=range(1,17),default=1,metavar='N',help='Opt-in CUE-DETR model reuse for up to N uncached tracks per invocation (default 1)')
     a=p.parse_args(argv)
     if a.install_ui:
         if a.source is not None or a.update or a.check_update or a.doctor or a.interactive:
@@ -188,6 +190,34 @@ def run_main(argv=None):
     started=time.monotonic(); ok=skip=fail=0; failures=[]
     if not a.quiet: print(f'VDJAutoQ {__version__} | {len(files)} MP3 files | {a.threads} CPU threads'+(' | Preview' if a.preview else ''),flush=True)
     if not files: print('No MP3 files found'); return 1
+    # Only prefetch uncached analysis for tracks that will actually be processed.
+    # Default remains one song at a time; batch mode amortizes detector startup.
+    prefetched={}
+    if a.batch_size>1 and not a.in_place and not a.force:
+        pending=[]
+        for f in files:
+            dest=out/f.relative_to(src)
+            if not a.preview and (dest.exists() or dest.is_symlink()): continue
+            try:
+                if not a.preview and not a.overwrite_cues and safety.marker_frames(f): continue
+                sha=digest(f); work=cache/sha
+                if (work/'analysis.json').exists(): continue
+                pending.append(f)
+            except (OSError,ValueError): continue
+        for batch in distinct_stem_batches(pending,a.batch_size):
+            cache.mkdir(parents=True,exist_ok=True)
+            try:
+                with tempfile.TemporaryDirectory(dir=cache) as td:
+                    if not a.quiet: print(f'Prefetching detector candidates for {len(batch)} tracks',flush=True)
+                    hashes={f:digest(f) for f in batch}
+                    run_engine([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',*[str(f) for f in batch],'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,log=cache/'batch-detector.log',verbose=a.verbose)
+                    for f in batch:
+                        result=Path(td)/(f.stem+'.cues.json')
+                        if result.is_file():
+                            # Record source hash before accepting prefetched data below.
+                            prefetched[f]=(hashes[f],load(result)['cues'])
+            except (OSError,ValueError,KeyError,subprocess.CalledProcessError):
+                if not a.quiet: print('Batch prefetch failed; retrying tracks individually.',flush=True)
     for i,f in enumerate(files,1):
         log=None; track_start=time.monotonic(); prefix=f'[{i}/{len(files)}]'
         try:
@@ -213,9 +243,13 @@ def run_main(argv=None):
             if data.get('sha256')!=sha or data.get('schema')!=1:
                 prior=old/key/'v6-analysis.json'; data=load(prior) if prior.exists() else {}
                 if data.get('sha256')!=sha or data.get('schema')!=1:
-                    with tempfile.TemporaryDirectory(dir=work) as td:
-                        run_engine([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,log=log,verbose=a.verbose)
-                        raw=load(Path(td)/(f.stem+'.cues.json'))['cues']
+                    pref=prefetched.pop(f,None)
+                    if pref is not None and pref[0]==sha:
+                        raw=pref[1]
+                    else:
+                        with tempfile.TemporaryDirectory(dir=work) as td:
+                            run_engine([str(uv),'run','--python','3.12','--index','https://download.pytorch.org/whl/cpu','detect_cues.py',str(f),'-s','0.5','--snap','off','--max-cues','64','-o',td],cwd=root,log=log,verbose=a.verbose)
+                            raw=load(Path(td)/(f.stem+'.cues.json'))['cues']
                     if a.verbose:
                         if model is None: model=File2Beats(checkpoint_path='final0',device=beat_device,dbn=False)
                         _,down=model(str(f))
