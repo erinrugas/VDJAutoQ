@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (alpha.7)
+## 0.9.0-alpha.7
 
 - Add experimental whole-song transition classification, meter estimates, relative phrase support and bass-pattern repetition evidence.
 - Add staged in-place replacement, mandatory backups, explicit overwrite and lossless envelope repair options, marker payload presence and decoded audio checks. Reject unrecoverable tags rather than deleting marker data.
