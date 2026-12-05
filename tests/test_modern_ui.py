@@ -2,7 +2,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 from vdjautoq import modern_ui
-from vdjautoq.theme import WHITE, BLACK, RED
+from vdjautoq.theme import WHITE, BLACK, RED, PROMPT_STYLE
 from vdjautoq.wizard import expand_path
 
 class ModernUITests(unittest.TestCase):
@@ -31,3 +31,10 @@ class ModernUITests(unittest.TestCase):
     def test_concise_error(self):
         error = subprocess.CalledProcessError(1, ["/tmp/cue-fighter", "write", "secret.mp3"])
         self.assertEqual(modern_ui.concise_error(error), "cue-fighter exited with status 1; inspect the engine log.")
+
+    def test_white_menu_text_has_explicit_contrasting_background(self):
+        for key in ("option", "frame.label", "menu"):
+            self.assertIn("fg:#ffffff", PROMPT_STYLE[key])
+            self.assertIn("bg:#000000", PROMPT_STYLE[key])
+        self.assertIn("bg:#e21221", PROMPT_STYLE["selected"])
+        self.assertEqual(PROMPT_STYLE["placeholder"], "")
