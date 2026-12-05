@@ -2,6 +2,11 @@
 
 ## Unreleased (alpha.7)
 
+- Add experimental whole-song transition classification, meter estimates, relative phrase support and bass-pattern repetition evidence.
+- Add staged in-place replacement, mandatory backups, explicit overwrite and repair options, marker payload presence and decoded audio checks.
+- Add baseline fast mode, CPU/auto selection, engine timings, ETA and distro prerequisite guidance.
+- Expose new processing choices in the interactive wizard. Full semantic cue readback, GPU support and live distro validation remain outstanding.
+
 - Recolor the existing ASCII banner and terminal menus with the white, black and red brand palette.
 - Add optional Prompt Toolkit menus, inline path placeholders, directory completion and Rich configuration and batch summaries.
 - Add `--install-ui` for lightweight dependencies and retain a dependency-free fallback for alpha.6 upgrades.
