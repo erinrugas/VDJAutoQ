@@ -48,6 +48,7 @@ def select_option(question, options, default=0):
     from prompt_toolkit.widgets import Frame
     from prompt_toolkit.styles import Style
     from prompt_toolkit import print_formatted_text
+    from prompt_toolkit.formatted_text import FormattedText
     selected = default
     keys = KeyBindings()
 
@@ -81,12 +82,13 @@ def select_option(question, options, default=0):
     app = Application(layout=Layout(root), key_bindings=keys, full_screen=False,
                       erase_when_done=True, style=Style.from_dict(PROMPT_STYLE))
     index = app.run()
-    print_formatted_text([(RED, "◆ "), ("", question + ": " + options[index])])
+    print_formatted_text(FormattedText([(RED, "◆ "), ("", question + ": " + options[index])]))
     return index
 
 
 def directory_input(question, example, expand, default=None, existing=False):
     from prompt_toolkit import PromptSession
+    from prompt_toolkit.formatted_text import FormattedText
     from prompt_toolkit.completion import Completer, Completion
     from prompt_toolkit.validation import Validator, ValidationError
     from prompt_toolkit.styles import Style
@@ -123,7 +125,7 @@ def directory_input(question, example, expand, default=None, existing=False):
     console.print(Text("◆ " + question, style="bold " + RED))
     console.print("  Spaces allowed; no quotes needed. Supports ~, $HOME and other variables.", style="dim")
     console.print("  Tab completes directories." + (" Enter uses the automatic folder." if not existing else ""), style="dim")
-    value = PromptSession().prompt("  › ", placeholder=[("class:placeholder", "e.g. " + example)],
+    value = PromptSession().prompt("  › ", default=default or "", placeholder=FormattedText([("class:placeholder", "e.g. " + example)]),
                            completer=Directories(), complete_while_typing=False,
                            validator=PathValidator(), validate_while_typing=False,
                            style=Style.from_dict(PROMPT_STYLE))
