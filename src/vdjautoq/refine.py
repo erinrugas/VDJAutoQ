@@ -7,8 +7,7 @@ import math
 import statistics
 
 NAMES = ['Mix In', 'Build', 'Drop 1', 'Breakdown', 'Build 2', 'Drop 2', 'Mix Out', 'End']
-COLORS = ['00FF00', 'FFFF00', 'FF0000', '3388FF', 'FFA500', 'FF0000', 'A8555F', '9CA3AF']
-COLORS[6] = 'A855F7'
+COLORS = ['00FF00', 'FFFF00', 'FF0000', '3388FF', 'FFA500', 'FF0000', 'A855F7', '9CA3AF']
 
 
 def normalized_grid(grid, duration):
@@ -57,12 +56,12 @@ def refine(raw, structure, grid, duration, bass, baseline, evidence):
     def align(t):
         i = nearest(t)
         return i if abs(grid[i]-t) <= tol else None
+    def sustained(i):
+        return (i >= 1 and i + 4 <= len(bass)
+                and bass[i] >= .83 * reference
+                and statistics.median(bass[i:i+4]) >= .83 * reference)
     def full(i):
-        if i < 1 or i + 4 > len(bass):
-            return False
-        post = statistics.median(bass[i:i+4])
-        return (bass[i] >= .83 * reference and post >= .83 * reference
-                and bass[i] - bass[i-1] >= .10 * reference)
+        return sustained(i) and bass[i] - bass[i-1] >= .10 * reference
     segments = [s for s in structure.get('segments', [])
                 if float(s['end']) - float(s['start']) >= .1]
     boundaries = [(float(s['start']), str(s['label']).lower()) for s in segments]
@@ -127,7 +126,15 @@ def refine(raw, structure, grid, duration, bass, baseline, evidence):
         _,r,l = min(support)
         following = [j for j in strong if grid[j] >= grid[i]+2*bar-.08]
         if following:
-            breaks.append((i,following[0],f'All-In-One {label} boundary {t:.3f}s near Cue Fighter {l} {r:.3f}s'))
+            first = following[0]
+            # A rising entry may lead into a nearby, corroborated phrase.
+            # Prefer that phrase only when it is at least as sustained and
+            # no more than two bars later. Never search arbitrary grid points.
+            phrase = next((j for j in eligible if j in structural
+                           and grid[first] <= grid[j] <= grid[first]+2*bar+.08
+                           and sustained(j) and bass[j] >= bass[first]
+                           and statistics.median(bass[j:j+4]) >= statistics.median(bass[first:first+4])), first)
+            breaks.append((i,phrase,f'All-In-One {label} boundary {t:.3f}s near Cue Fighter {l} {r:.3f}s'))
     if breaks:
         br,d2,reason = min(breaks)
         setslot(4,br,reason)
@@ -152,7 +159,7 @@ def refine(raw, structure, grid, duration, bass, baseline, evidence):
         for i,t in points.get('DROP',[]):
             if not lo < i < hi or not 2*bar-.08 <= grid[hi]-grid[i]:
                 continue
-            if i >= len(bass) or bass[i] >= .83*reference or not full(hi):
+            if i >= len(bass) or bass[i] >= .83*reference or not sustained(hi):
                 continue
             section = [(abs(b-t),b,l) for b,l in boundaries if l in ('verse','chorus') and abs(b-t)<=tol]
             if section:
