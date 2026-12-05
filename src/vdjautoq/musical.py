@@ -14,6 +14,16 @@ def meter_from_beats(beats, grid):
     n=statistics.mode(counts)
     return n if counts.count(n)/len(counts)>=.75 else None
 
+def phrase_evidence(points, start, index):
+    # Relative bar phase only: infer support from actual model boundaries.
+    return {str(n):sum(1 for j in points if j!=index and j>=start and (j-index)%n==0) for n in (4,8,16,32)}
+
+def repetition_similarity(bass, a, b, length=4):
+    x=bass[a:a+length]; y=bass[b:b+length]
+    if len(x)!=length or len(y)!=length: return 0.0
+    norm=max(max(x),max(y),1e-9)
+    return max(0.0,1.0-sum(abs(u-v) for u,v in zip(x,y))/(length*norm))
+
 def classify(raw, structure, grid, duration, bass, baseline, evidence):
     """Consider every supported section boundary, including repeated verses.
     Keep the existing selector when audio evidence is inadequate.
@@ -51,6 +61,8 @@ def classify(raw, structure, grid, duration, bass, baseline, evidence):
         strong=(native or structural) and after>=.78*ref and jump>=.12 and gain>=.15
         weak=after<=.68*ref and gain<=-.20
         records.append(dict(i=i,seconds=grid[i],sources=p,jump=jump,gain=gain,after=after/ref,drop=strong,breakdown=weak,phrase_distance=min(i-start,(i-start)%4,4-(i-start)%4)))
+    for r in records:
+        r['phrase_support']=phrase_evidence(points,start,r['i'])
     drops=[r for r in records if r['drop']]
     def put(slot,i,reason):
         slots[slot]=i; why[slot]=reason
@@ -73,7 +85,11 @@ def classify(raw, structure, grid, duration, bass, baseline, evidence):
             br=breaks[0]['i']; put(4,br,'Structural/native boundary with sustained bass reduction')
             later=[r for r in drops if r['i']>=br+2]
             if later:
-                d2=later[0]['i']; put(6,d2,'Sustained impact after distinct breakdown'); build(br,d2,5)
+                first_later=later[0]['i']
+                local=[r for r in later if r['i']<=first_later+2]
+                for r in local: r['repeat_bass_similarity']=repetition_similarity(bass,d1,r['i'])
+                d2=max(local,key=lambda r:r['jump']+r['gain']+.2*r['repeat_bass_similarity']+.05*min(3,r['phrase_support']['4']))['i']
+                put(6,d2,'Sustained impact after distinct breakdown; relative phrase and bass-pattern evidence'); build(br,d2,5)
         if slots.get(7,end)<=max(v for k,v in slots.items() if k<7):
             slots.pop(7,None); why.pop(7,None)
     if any(a>=b for a,b in zip([v for k,v in sorted(slots.items())],[v for k,v in sorted(slots.items())][1:])):
