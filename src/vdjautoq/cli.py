@@ -128,7 +128,7 @@ def run_main(argv=None):
     p.add_argument('--backup',action='store_true',help='Explicitly acknowledge mandatory in-place backup')
     p.add_argument('--force',action='store_true',help='Reprocess existing output files; requires --overwrite-cues')
     p.add_argument('--overwrite-cues',action='store_true',help='Allow replacement of existing Serato cues')
-    p.add_argument('--repair-tags',action='store_true',help='Remove incompatible Serato marker frames on staged copy; requires --overwrite-cues')
+    p.add_argument('--repair-tags',action='store_true',help='Normalize recoverable Markers2 envelope on staged copy; requires --overwrite-cues')
     speed=p.add_mutually_exclusive_group()
     speed.add_argument('--fast',action='store_true',help='Use baseline selection without extra bass refinement')
     speed.add_argument('--accurate',action='store_true',help='Use experimental whole-song musical classification (default)')
@@ -332,7 +332,7 @@ def run_main(argv=None):
                     with tempfile.TemporaryDirectory(dir=dest.parent) as td:
                         tmp=Path(td)/f.name; shutil.copy2(f,tmp)
                         if a.repair_tags and safety.marker_frames(tmp):
-                            safety.repair_markers(tmp)
+                            safety.repair_markers(tmp,writer)
                         run_engine([str(writer),'write',str(tmp),'--json',str(result),'--replace'],cwd=root,log=log,verbose=a.verbose)
                         safety.verify_markers(tmp,cues)
                         safety.verify_cues(writer,tmp,cues)
