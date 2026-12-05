@@ -9,14 +9,52 @@ def marker_frames(path):
     except ID3NoHeaderError: return []
     return [frame for frame in tags.getall('GEOB') if frame.desc.lower().startswith('serato markers')]
 
-def repair_markers(path):
-    """Explicitly remove only Serato marker GEOB frames on a staged copy."""
+def normalize_marker_payload(raw):
+    """Normalize only the outer base64 envelope; never discard marker bytes."""
+    import base64
+    import binascii
+    if not raw.startswith(b'\x01\x01'):
+        raise ValueError('Unknown Markers2 envelope version')
+    encoded,sep,tail=raw[2:].partition(b'\0')
+    if sep and any(tail):
+        raise ValueError('Unexpected data after Markers2 terminator')
+    encoded=b''.join(encoded.split())
+    unpadded=encoded.rstrip(b'=')
+    padding=len(encoded)-len(unpadded)
+    if not unpadded or b'=' in unpadded or padding>2 or len(unpadded)%4==1:
+        raise ValueError('Invalid Markers2 base64; refusing lossy recovery')
+    try:
+        inner=base64.b64decode(unpadded+b'='*((-len(unpadded))%4),validate=True)
+    except binascii.Error as exc:
+        raise ValueError('Invalid Markers2 base64') from exc
+    canonical=base64.b64encode(inner).rstrip(b'=')
+    if canonical!=unpadded or not inner.startswith(b'\x01\x01'):
+        raise ValueError('Ambiguous Markers2 content; refusing recovery')
+    return b'\x01\x01'+b'\n'.join(canonical[i:i+72] for i in range(0,len(canonical),72))+b'\0'+tail
+
+def repair_markers(path, writer):
+    """Leave readable tags alone; repair only a reversible envelope on a staged copy."""
+    import subprocess
     from mutagen.id3 import ID3
-    tags=ID3(path)
-    keys=[frame.HashKey for frame in marker_frames(path)]
-    if not keys: raise ValueError('No Serato marker frames to repair')
-    for key in keys: del tags[key]
-    tags.save(path,v2_version=3)
+    frames=[f for f in marker_frames(path) if f.desc.lower()=='serato markers2']
+    if not frames: return False
+    if len(frames)!=1: raise ValueError('Ambiguous Markers2 frames')
+    command=[str(writer),'read',str(path)]
+    try:
+        subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
+        return False
+    except subprocess.CalledProcessError:
+        pass
+    tags=ID3(path,translate=False)
+    frame=tags[frames[0].HashKey]
+    repaired=normalize_marker_payload(frame.data)
+    if repaired==frame.data: raise ValueError('Marker corruption is not recoverable by envelope normalization')
+    frame.data=repaired
+    if tags.version[1] not in (3,4):
+        raise ValueError('Unsupported ID3 version for safe repair')
+    tags.save(path,v2_version=tags.version[1])
+    subprocess.check_output(command,text=True,stderr=subprocess.PIPE)
+    return True
 
 def publish(tmp,dest,source,sha,digest,*,in_place=False,force=False,backup=False):
     if source.is_symlink(): raise ValueError('Refusing symlink source')
