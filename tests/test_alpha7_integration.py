@@ -85,11 +85,12 @@ class IntegrationTests(unittest.TestCase):
             visited=[]
             def pick(question,options,default=0):
                 visited.append(question)
+                if len(visited)>40: self.fail('Wizard navigation did not terminate')
                 if question=='Settings':
                     return 1 if visited.count(question)==1 else 0
                 if question=='Proceed?':
                     return 1 if visited.count(question)==1 else 0
-                if visited.count('Proceed?')==1:
+                if visited.count('Proceed?')==1 and visited.count('Settings')==1:
                     return len(options)-1
                 if question in ('Replace existing embedded cues?','Replace previously exported files?','Attempt lossless Markers2 envelope repair on staged copies?'):
                     return 1
