@@ -39,6 +39,20 @@ class RefineTests(unittest.TestCase):
         self.assertEqual(after,before)
         self.assertNotIn(6,why)
 
+    def test_louder_second_drop_does_not_replace_first(self):
+        grid = list(range(0,80,2))
+        model = raw((0,'INTRO'),(16,'DROP'),(40,'BREAK'),(56,'DROP'))
+        sections = structure((0,'intro'),(16,'chorus'),(40,'bridge'),
+                             (56,'chorus'),(72,'outro'))
+        bass = [.1]*8 + [.7]*12 + [.1]*8 + [1.0]*11
+        before,evidence = select(model,sections,grid,80)
+        after,why = refine(model,sections,grid,80,bass,before,evidence)
+        slots = {c['index']+1:c['ms'] for c in after}
+        self.assertEqual(slots[3],16000)
+        self.assertEqual(slots[4],40000)
+        self.assertEqual(slots[6],56000)
+        self.assertNotIn(2,slots)
+
     def test_missing_or_silent_measurements_keep_baseline(self):
         grid = list(range(0,80,2))
         model = raw((0,'INTRO'),(16,'DROP'))
