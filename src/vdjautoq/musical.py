@@ -66,10 +66,22 @@ def classify(raw, structure, grid, duration, bass, baseline, evidence):
     drops=[r for r in records if r['drop']]
     def put(slot,i,reason):
         slots[slot]=i; why[slot]=reason
-    if drops:
-        first=drops[0]
-        # Prefer a supported stronger arrival within two bars, never leap to a later cycle.
-        nearby=[r for r in drops if first['i']<=r['i']<=first['i']+2]
+    anchor=slots.get(3)
+    first_cycle=drops
+    if anchor is not None:
+        cycle_end=min([slots[k] for k in (4,6,7,8) if k in slots and slots[k]>anchor]+[outro])
+        # Even without a baseline breakdown, respect independently supported breaks.
+        cycle_end=min([cycle_end]+[r['i'] for r in records if r['i']>anchor and r['breakdown']])
+        first_cycle=[r for r in drops if anchor<=r['i']<=anchor+2 and r['i']<cycle_end]
+        if not first_cycle:
+            # A quieter first cycle is not evidence that the first drop is absent.
+            why['_musical']={'estimated_beats_per_bar':meter,'candidates':records,'experimental':True,
+                             'decision':'Retained baseline: no qualifying arrival in established first cycle'}
+            return baseline,why
+    if first_cycle:
+        first=first_cycle[0]
+        # Prefer a supported stronger arrival only in the established first cycle.
+        nearby=[r for r in first_cycle if first['i']<=r['i']<=first['i']+2]
         first=max(nearby,key=lambda r:r['jump']+r['gain']+.15*int(any(s=='section' for s,l in r['sources'])))
         d1=first['i']
         for k in (2,3,4,5,6): slots.pop(k,None); why.pop(k,None); why.pop(str(k),None)
