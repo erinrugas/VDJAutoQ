@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (alpha.8)
+
+- Simplify interactive setup with recommended defaults and optional advanced settings.
+- Improve menu rendering, selectable navigation, cursor focus, editable music folder prefixes and final Run selection.
+- Accept recognized Serato trailing-A Markers2 envelope variants only when complete marker framing is unambiguous; retain non-cue byte comparison, cue readback and audio verification.
+- Add wizard and metadata compatibility regressions. Real-library recovery remains to be verified.
+
 ## 0.9.0-alpha.7
 
 - Add experimental whole-song transition classification, meter estimates, relative phrase support and bass-pattern repetition evidence.
