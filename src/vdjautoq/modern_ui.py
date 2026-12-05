@@ -45,7 +45,6 @@ def select_option(question, options, default=0):
     from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.layout import Layout, HSplit, Window
     from prompt_toolkit.layout.controls import FormattedTextControl
-    from prompt_toolkit.widgets import Frame
     from prompt_toolkit.styles import Style
     from prompt_toolkit import print_formatted_text
     from prompt_toolkit.formatted_text import FormattedText
@@ -77,12 +76,17 @@ def select_option(question, options, default=0):
                  ("› ● " if i == selected else "  ○ ") + item + "\n")
                 for i, item in enumerate(options)]
 
-    root = HSplit([Frame(Window(FormattedTextControl(render), height=len(options)), title=question),
-                   Window(FormattedTextControl("↑/↓ Navigate · Enter Select · Ctrl+C Cancel"), height=1)], style="class:menu")
+    root = HSplit([
+        Window(FormattedTextControl(FormattedText([(RED+" bold", "◆ "+question)])), height=1),
+        Window(FormattedTextControl(render), height=len(options)),
+        Window(FormattedTextControl("  ↑/↓ Select · Enter Confirm · Ctrl+C Cancel"), height=1),
+    ], style="class:menu")
     app = Application(layout=Layout(root), key_bindings=keys, full_screen=False,
                       erase_when_done=True, style=Style.from_dict(PROMPT_STYLE))
     index = app.run()
-    print_formatted_text(FormattedText([(RED, "◆ "), ("", question + ": " + options[index])]))
+    # Keep the transcript compact: only meaningful choices, no navigation receipts.
+    if not options[index].startswith("← Back") and options[index] not in ("Enter folder", "Choose folder", "Enter CPU thread count", "Enter number"):
+        print_formatted_text(FormattedText([(RED, "◆ "), ("", question.rstrip("?") + ": " + options[index])]))
     return index
 
 
@@ -123,8 +127,7 @@ def directory_input(question, example, expand, default=None, existing=False):
 
     console = Console()
     console.print(Text("◆ " + question, style="bold " + RED))
-    console.print("  Spaces allowed; no quotes needed. Supports ~, $HOME and other variables.", style="dim")
-    console.print("  Tab completes directories." + (" Enter uses the automatic folder." if not existing else ""), style="dim")
+    console.print("  Tab: complete · Spaces, ~ and $HOME supported", style="dim")
     value = PromptSession().prompt("  › ", default=default or "", placeholder=FormattedText([("class:placeholder", "e.g. " + example)]),
                            completer=Directories(), complete_while_typing=False,
                            validator=PathValidator(), validate_while_typing=False,
@@ -132,7 +135,7 @@ def directory_input(question, example, expand, default=None, existing=False):
     return expand(value) or default
 
 
-def review_configuration(rows, command):
+def review_configuration(rows, command, show_command=True):
     from rich.console import Console
     from rich.table import Table
     from rich.panel import Panel
@@ -144,7 +147,7 @@ def review_configuration(rows, command):
         table.add_row(Text(label), Text(str(value)))
     console = Console()
     console.print(Panel(table, title="Ready to run", border_style=RED))
-    console.print(Text(command, style="dim"))
+    if show_command: console.print(Text(command, style="dim"))
 
 
 def concise_error(exc):
