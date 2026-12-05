@@ -91,3 +91,23 @@ class Alpha7Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish(tmp,dest,source,sha,changed)
             self.assertFalse(dest.exists())
+
+    def test_repair_normalizes_envelope_without_changing_marker_bytes(self):
+        import base64
+        from vdjautoq.safety import normalize_marker_payload
+        inner=b'\x01\x01'+b'LOOP\0'+bytes(range(1,90))+b'\0'
+        encoded=base64.b64encode(inner)
+        raw=b'\x01\x01'+encoded
+        repaired=normalize_marker_payload(raw)
+        self.assertTrue(repaired.endswith(b'\0'))
+        payload=b''.join(repaired[2:-1].split())
+        self.assertEqual(base64.b64decode(payload+b'='*((-len(payload))%4)),inner)
+        self.assertEqual(normalize_marker_payload(repaired),repaired)
+
+    def test_repair_rejects_ambiguous_or_invalid_payload(self):
+        from vdjautoq.safety import normalize_marker_payload
+        for raw in (b'\x02\x01AAAA',b'\x01\x01A',b'\x01\x01AQE!\0',
+                    b'\x01\x01AQE\0unexpected',b'\x01\x01AQ=E',
+                    b'\x01\x01AQF\0',b'\x01\x01AAAA'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                normalize_marker_payload(raw)
