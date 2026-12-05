@@ -5,7 +5,23 @@ if [[ ${1:-} != --accept-noncommercial-models ]]; then
   echo 'All-In-One weights have noncommercial terms. Review THIRD_PARTY.md, then rerun with --accept-noncommercial-models.'; exit 2
 fi
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-for cmd in uv git cargo ffmpeg ffprobe; do command -v "$cmd" >/dev/null || { echo "Missing $cmd; see README.md"; exit 1; }; done
+missing=()
+for cmd in uv git cargo ffmpeg ffprobe; do command -v "$cmd" >/dev/null || missing+=("$cmd"); done
+if (("${#missing[@]}")); then
+  echo "Missing prerequisites: ${missing[*]}"
+  # Read distro identifiers as data, not shell code.
+  family=$(awk -F= '$1=="ID" || $1=="ID_LIKE" {gsub(/"/,"",$2); printf "%s ",$2}' /etc/os-release 2>/dev/null || true)
+  case " $family " in
+    *" arch "*) echo 'Arch/CachyOS: sudo pacman -S --needed git rust ffmpeg base-devel pkgconf openssl' ;;
+    *" debian "*|*" ubuntu "*) echo 'Debian/Ubuntu: sudo apt install git cargo rustc ffmpeg build-essential pkg-config libssl-dev' ;;
+    *" fedora "*) echo 'Fedora: sudo dnf install git cargo rust ffmpeg gcc pkgconf-pkg-config openssl-devel (FFmpeg availability depends on configured repositories)' ;;
+    *" suse "*|*" opensuse "*|*" opensuse-tumbleweed "*|*" opensuse-leap "*) echo 'openSUSE: sudo zypper install git cargo rust ffmpeg gcc pkg-config libopenssl-devel' ;;
+    *) echo 'Install Git, Rust/Cargo, FFmpeg and build tools using your distribution package manager.' ;;
+  esac
+  echo 'Install uv using its official instructions: https://docs.astral.sh/uv/getting-started/installation/'
+  echo 'Rerun this installer after installing prerequisites. No privileged commands were executed.'
+  exit 1
+fi
 beat="$HOME/VirtualDJ-AutoCue/.venv"
 structure="$HOME/AutoCue-Structure/.venv"
 cue="$HOME/cue-fighter"
